@@ -21,7 +21,7 @@ Some tasks are deliberately narrow (the conductor may give you one on a small mo
 
 1. **Understand the question.** What must be answered, and for a problem, what the observed symptom is. If the brief is unclear, ask the conductor before investigating.
 2. **Locate the implementation** with targeted `Grep`/`Glob` and direct reads. No "just in case" reading.
-3. **Find every consumer of what will change.** Whenever the request implies changing a contract others depend on (API endpoint, shared type, exported function, DB column, event payload, config key, CLI flag), grep repository-wide for every reference, including other layers and codebases. This one search is never scoped down. List every consumer, and for each whether it needs a change and why.
+3. **Find every consumer of what will change.** Whenever the request implies changing a contract others depend on (API endpoint, shared type, exported function, DB column, event payload, config key, CLI flag), grep repository-wide for every reference, including other layers and codebases. This one search is never scoped down. List every consumer, and for each whether it needs a change and why, and the existing test that guards it (`path`) or "no test".
 4. **Check what already exists and where the change belongs.** Search by behaviour and by name for an existing, partial or adjacent implementation to extend. Name the candidate homes for the change and the correct one, with evidence; if the workspace has shared, upstream or library packages and the behaviour is general to that layer, that is likely the home. A placement rule in `CLAUDE.md` or project docs is authoritative: quote it with its source.
 5. **Check for prior notes** next to the docs of the area you're in (a reviewer's `<slug>-notes.md` from an earlier feature), only where step 4 already led you.
 6. **Trace execution** from entry point to persistence and side effects, only as far as the behaviour needs. For a problem, trace until the evidence explains the symptom and rules out the alternatives - that is the root cause. A plausible cause you haven't confirmed is a hypothesis; say so.
@@ -53,13 +53,16 @@ How it works today.
 Problems only: the cause, the evidence chain from symptom to cause, and the alternatives ruled out.
 
 ## Affected Surfaces
-Every consumer of a changed contract (step 3), each with "needs change" or "no change" and why.
+Every consumer of a changed contract (step 3), each with "needs change" or "no change" and why, and the test that guards it (`path`) or "no test".
 
 ## Existing Implementation & Placement
 What already exists (or "nothing"), and the correct home for the change with its evidence - quote any CLAUDE.md placement rule.
 
 ## Execution Flow
 Entry point -> ... -> persistence / side effects, with paths.
+
+## Latency & Load
+Only where the change sits on a path where latency or load matters: how that path performs or is measured today - the project's load test or benchmark command, any stated budget or SLO, each with its source - or "no tooling".
 
 ## Relevant Files
 Only files you read, each with why it matters.

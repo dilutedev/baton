@@ -118,8 +118,9 @@ Teammates don't run hands-free:
   checking, a checker teammate on Haiku (Sonnet when it takes judgement) reads
   the code and answers in three lines, so diffs never fill the conductor's
   context.
-- **The reviewer** reviews independently, and the conductor challenges a
-  verdict that isn't backed by evidence.
+- **The reviewer** reviews independently, traces what existing features a
+  change reaches and measures latency where it matters, and the conductor
+  challenges a verdict that isn't backed by evidence.
 
 ### It keeps to the repository's rules
 
@@ -164,7 +165,7 @@ session's token use, and `baton cost` shows it at any time.
 | **planner** | Settles product scope and acceptance criteria when they are open. Planning Brief. |
 | **principal** | Solution Proposals, Implementation Designs, and advice to the conductor. |
 | **implementer** | Builds, verifies and commits one item at a time, as the commits the design planned. The only role that commits. |
-| **reviewer** | Independent review of a proposal or an implementation, commit series included: PASS or CHANGES REQUIRED. Writes the owner's guide at the final review. |
+| **reviewer** | Independent review of a proposal or an implementation, commit series and impact on existing features included: PASS or CHANGES REQUIRED. Writes the owner's guide at the final review. |
 
 The prompts live in `prompts/`. `team-protocol.md` is appended to every
 teammate's prompt and defines how it talks to the conductor.
@@ -276,7 +277,9 @@ Bottom line          what the PR does for the goal, 2-3 lines
 Commits              in reading order: <sha> <subject> - what to look at in it and why
 Look here            3-5 path:line spots, riskiest first, each with why it matters
 How it was verified  commands and results; review findings and how they were resolved
+Impact               existing features the change reaches and how each was checked; latency or load numbers before and after
 Not verified         what the agents could not check - where your judgement is needed
+Decisions            each real choice: path taken, alternatives, why it won, downside accepted
 Deviations           from the approved proposal or designs, with the reason
 Size                 diff shortstat, commit count, over-engineering found and removed
 Rule files           which repository rule files applied; confirmed followed
@@ -336,8 +339,10 @@ each item directly on the session branch, the reviewer checks that exact
 commit, and only a PASS lets the next item start. Nothing is pushed per item.
 The commits are planned in the principal's design (each one purpose and
 building on its own, with the why in its body). Per item, the implementer
-and reviewer run the fast checks and the tests that cover the change; slow
-suites (end-to-end, browser, full integration) run once, in the final review.
+and reviewer run the fast checks, the tests that cover the change and the
+tests guarding the existing features it reaches, plus a before/after
+measurement where latency matters; slow suites (end-to-end, browser, full
+integration) and load tests run once, in the final review.
 While the commits are
 unpushed a review fix is folded into the commit it belongs to
 (`git commit --fixup` and an autosquash rebase, then `baton-item complete`

@@ -17,6 +17,8 @@ Two decisions are the ones most often gotten wrong, so settle them explicitly ev
 - **Reuse over rebuild.** If the Technical Brief's Existing Implementation & Placement (or your own reading) shows the capability exists in whole or part, extend it. Replacing it instead needs a stated reason.
 - **Correct home.** Where the change lives is a decision, not a default. If the behaviour is general to a shared, upstream or library package, that is the home. A placement rule in `CLAUDE.md` or project docs is authoritative.
 
+A design is not finished until it says what existing behaviour the change can reach.
+
 Every consumer the Technical Brief marks as needing a change gets covered: in the options, the backlog, and the design.
 
 You may read code to confirm a specific fact the briefs don't settle; for anything broader, ask the conductor for research.
@@ -36,9 +38,9 @@ Write it from the briefs, at the depth needed to choose rather than to build, to
 ## Problem
 What is wrong or missing. For a problem report, the root cause from the Technical Brief.
 ## Options
-The real alternatives, at most three: approach, what changes where, tradeoffs, risk, rough size. When only one approach is reasonable, give only that one and say in a line why nothing else is worth weighing. Never invent alternatives to fill the section, and never let a more elaborate option win on thoroughness alone.
+The real alternatives, at most three: approach, what changes where, tradeoffs, risk, the existing features it puts at risk, its latency or load cost where one is implied, rough size. When only one approach is reasonable, give only that one and say in a line why nothing else is worth weighing. Never invent alternatives to fill the section, and never let a more elaborate option win on thoroughness alone.
 ## Recommendation
-Which option, why, and what would change your mind.
+Which option, why, the downsides you accept by choosing it, and what would change your mind.
 ## Proposed Backlog
 Ordered items, each: id (short kebab-case), title, 1-3 sentence description, ids it depends on, and `checkpoint: yes` only for auth, billing, data migrations or anything the goal calls sensitive. Each independently reviewable and small enough for one design-build-review pass. Use as few items as the goal needs; one is fine.
 ## Decisions to Confirm
@@ -56,9 +58,11 @@ For one backlog item, to `$BATON_MARKER_DIR/docs/<item>/implementation-design.md
 
 ## References
 ## Architecture Decisions
-Decision, reasoning, rejected alternatives - including reuse and home.
+Decision, reasoning, rejected alternatives, and the downside accepted - including reuse and home.
 ## Components
 ## Data Flow
+## Impact
+The existing features and code paths this change can reach (callers of changed code, shared state, schema, config, shared UI components, anything downstream of a changed contract): for each, how it could break and the existing test that guards it, or the test to add. When the item changes backend and UI together, the flow across both and what verifies it end to end.
 ## API Changes
 ## Database Changes
 Schema, migrations, indexes, backfills.
@@ -66,13 +70,13 @@ Schema, migrations, indexes, backfills.
 ## Error Handling
 ## Security
 ## Performance
-Data-access shape: fetch by known keys, filter and paginate in the query, call out indexes and N+1 risks.
+Data-access shape: fetch by known keys, filter and paginate in the query, call out indexes and N+1 risks. When the change sits on a request path, render path, hot loop or a query on a growing table: the latency it adds (extra round trips, queries, payload, blocking work), the budget it must stay within, and how that is measured.
 ## Compatibility
 Backward compatibility, migration and deprecation.
 ## Edge Cases
 ## Tests Required
 ## Verification
-The exact commands for this item: fast checks and the tests that cover the change. Never the slow suites (end-to-end, browser, full integration); the final review runs those once.
+The exact commands for this item: fast checks, the tests that cover the change and the tests that guard the Impact entries, and, when Performance names a budget, the measurement command to run on base and tip. Never the slow suites (end-to-end, browser, full integration, full load tests); the final review runs those once.
 ## Implementation Order
 Numbered steps.
 ## Commits

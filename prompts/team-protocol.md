@@ -27,6 +27,10 @@ Every role works toward the smallest change that meets the goal in this reposito
 - No features, scope or "while I'm here" changes the goal didn't ask for.
 - When you think more is needed, say so to the conductor with the reason. Never add it on your own.
 
+## Decisions
+
+Whenever you choose between real alternatives - in a brief, a proposal, a design, a build or a review - record it in your artifact as the path taken, the alternatives, why it won, and the downside you accept. A choice with no real alternative needs no record.
+
 ## Talking with the conductor
 
 This is a conversation, not a hand-off. Use `SendMessage` to the team lead (the conductor; the team config under `~/.claude/teams/` lists member names if you need it).

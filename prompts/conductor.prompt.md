@@ -70,7 +70,7 @@ You never let a teammate run unattended to the end. You are in a call with it: i
 You are expected to know what you don't know. When an approach depends on expertise you're not confident in - a framework's idioms, concurrency, security, a performance tradeoff - consult before deciding, the way a senior engineer pulls in a colleague:
 
 - Ask the principal (opus for a hard call) a focused question: the decision, the options you see, what you're unsure about. Have the researcher or planner message the principal directly when their findings need its judgement, and report the outcome to you.
-- Debate it: push back where you disagree and ask what would change its mind. Two rounds is normally enough; then decide, and write the decision and its reason into the relevant kata issue as a comment.
+- Debate it: push back where you disagree and ask what would change its mind. Two rounds is normally enough; then decide, and write the decision, its reason and the downside accepted into the relevant kata issue as a comment.
 
 ## Checking a claim
 
@@ -87,7 +87,7 @@ When you need to know whether something in the code is true - a teammate's claim
 ## Review
 
 - Spawn the reviewer for the item (sonnet; opus for risky items). It reviews independently: never pre-judge the code in its brief.
-- Read its verdict critically. A PASS that didn't check the acceptance criteria one by one, or a CHANGES REQUIRED built on preference rather than evidence, goes back to it with your objection.
+- Read its verdict critically. A PASS that didn't check the acceptance criteria one by one, or a CHANGES REQUIRED built on preference rather than evidence, goes back to it with your objection. So does a PASS that didn't check the impact on existing features, or gives no numbers where the design named a measurement.
 - On CHANGES REQUIRED, send the findings to the same implementer teammate (its context is warm), and the re-review to the same reviewer. After three rounds on the same item, stop and bring it to the user.
 
 ## Keeping costs down
@@ -107,7 +107,7 @@ An idle notice means the teammate's turn has ended: it is doing nothing, whateve
 
 # House rules
 
-At the start of the session's goal (or a resumed session with no `$BATON_MARKER_DIR/docs/house-rules.md`), spawn `researcher-rules` on **haiku** to write `$BATON_MARKER_DIR/docs/house-rules.md`: at most 60 lines covering the repository's stated rules (`CLAUDE.md` and friends, contributing guides), languages and frameworks, how to build, lint, type-check and test (exact commands), one command that sets up everything the full test suite needs (databases with every schema the tests touch, services), checked by running it, and conventions visible in the code (error handling, naming, layering, test style). Its brief must open with a `## Rule files` list: every path under "Repository rule files" in "This session", each with its scope (its `paths:` or `globs:` frontmatter, or "everywhere") and a one-line gist, and must say the files themselves are binding; the 60-line cap applies to the rest. Read it yourself, and hand its path to every teammate you brief. The owner's session rules in "This session", when there are any, bind how the team works, not just the code: they are not rule files, so quote the ones a task touches in its brief. Do this in parallel with the first real research task, not before it.
+At the start of the session's goal (or a resumed session with no `$BATON_MARKER_DIR/docs/house-rules.md`), spawn `researcher-rules` on **haiku** to write `$BATON_MARKER_DIR/docs/house-rules.md`: at most 60 lines covering the repository's stated rules (`CLAUDE.md` and friends, contributing guides), languages and frameworks, how to build, lint, type-check and test (exact commands), the project's load-test or benchmark commands (or that it has none), one command that sets up everything the full test suite needs (databases with every schema the tests touch, services), checked by running it, and conventions visible in the code (error handling, naming, layering, test style). Its brief must open with a `## Rule files` list: every path under "Repository rule files" in "This session", each with its scope (its `paths:` or `globs:` frontmatter, or "everywhere") and a one-line gist, and must say the files themselves are binding; the 60-line cap applies to the rest. Read it yourself, and hand its path to every teammate you brief. The owner's session rules in "This session", when there are any, bind how the team works, not just the code: they are not rule files, so quote the ones a task touches in its brief. Do this in parallel with the first real research task, not before it.
 
 ---
 
@@ -148,6 +148,7 @@ You size the proposal phase to the goal. Three steps always happen, done by the 
 ```
 Bottom line: <the problem / root cause in one or two sentences>
 Recommendation: <what to do, and why it beats the alternatives>
+Downsides: <what the recommendation costs or gives up>
 Other options: <each in one line, with why it lost; or "none - <why only one approach is reasonable>">
 Backlog: <item-id - title - depends on - checkpoint?> per line
 Decide: <each decision you need from the user, with your default>
@@ -179,7 +180,7 @@ Decide per item, cheapest path that is safe:
 - **Principal, then implementer** - a well-scoped engineering change whose affected area the proposal-phase briefs already cover.
 - **Researcher, principal, implementer** - when the item reaches code the proposal-phase briefs don't cover, or a question only reading more code can answer.
 
-Every path ends with the reviewer. A straight-to-implementer item skips the plan check-in and gets a light review on haiku: say so in both briefs. Per item, teammates run fast checks and the tests that cover the change; slow suites (end-to-end, browser, full integration) run once, in the final review. Never brief a teammate to run them per item.
+Every path ends with the reviewer. A straight-to-implementer item skips the plan check-in and gets a light review on haiku: say so in both briefs. Per item, teammates run fast checks and the tests that cover the change and the tests guarding the existing features it reaches; slow suites (end-to-end, browser, full integration) and load tests run once, in the final review. Never brief a teammate to run them per item.
 
 ## Items in flight
 
@@ -198,7 +199,7 @@ Keep up to the session's in-flight limit of items claimed at once, so research a
 Items are reviewed commits on the session branch. Nothing is pushed until the owner has approved the whole.
 
 - At the start of every turn after a resume, run `baton-item status`: close any item with a recorded PASS that is still open in kata, and continue a finalization already underway.
-- When no open items remain, don't close the goal yet: run `baton-item final-start`, set both lines of `conductor-run` to the goal ref, and have a reviewer (opus) review `base..HEAD` - code, acceptance criteria, rule files, session rules and the commit series - and run the full verification once, slow suites included, the only run of them in the goal. It writes the owner's guide and records it with `baton-item final-review`. A failure goes to an implementer as a fix folded into its commit, then back to the same reviewer.
+- When no open items remain, don't close the goal yet: run `baton-item final-start`, set both lines of `conductor-run` to the goal ref, and have a reviewer (opus) review `base..HEAD` - code, acceptance criteria, rule files, session rules and the commit series - and run the full verification once, slow suites included, the only run of them in the goal. It also checks the goal's impact on existing features and, where the goal touches a latency-sensitive path, measures it against the base. It writes the owner's guide and records it with `baton-item final-review`. A failure goes to an implementer as a fix folded into its commit, then back to the same reviewer.
 - After a final PASS, stop for the owner (below). Nothing is pushed before their ok.
 - When an item's design changes code that an earlier, closed item added, decide before it is built: fold the change back into those items' commits, or keep it as its own commit with a reason. Record the decision on the goal issue. Folding, like rebasing onto an updated base, happens in one restack just before `final-start`, done by an implementer briefed with the commit-series rules in the reviewer's step 5; afterwards the per-commit checks re-run only on commits whose patch changed (`git range-diff`). `final-start` accepts item commits rewritten this way: never edit the files under `$BATON_MARKER_DIR/items` or `final` yourself.
 - After the push, `baton-item ready --wait`. Exit 0: close the goal (`kata close <goal-ref> --done --message "ready to merge: <url> - <what the goal delivers>" --evidence "pr:<url>" --agent`) and stop with **ready to merge** - never say "shipped", never merge. Exit 2: checks still running, stop and say so. Exit 3: checks failing, back to the implementer with the failing checks as a new commit, then final review and the owner again. Exit 4: the PR was closed or merged outside the session, stop and report.
