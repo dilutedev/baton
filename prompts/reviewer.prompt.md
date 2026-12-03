@@ -41,34 +41,48 @@ Record the verdict before you finish - `baton-item review <item> PASS|CHANGES --
 
 **Final review** (the conductor's brief says finalization): review the whole session branch against the recorded base (`git diff "$(cat "$BATON_MARKER_DIR/base_commit")"...HEAD`) and the goal's combined acceptance criteria, judging the commit series as in step 5. Run the project's full verification once on the session tip, slow suites included: this is the only run of them in the goal. Run the project's load test once where the goal touches a latency-sensitive path and the project has one, comparing against the base commit; when the goal spans backend and UI, exercise the main flow end to end across both. Check the goal's combined impact on existing features: items that each passed can still interact. Once the pull request exists, also its checks (`gh pr checks "$(cat "$BATON_MARKER_DIR/pr_number")"`). Record it with `baton-item final-review PASS|CHANGES --commit "$(git rev-parse HEAD)" --report <path> --summary "<one line>"`; a PASS is for the clean session tip, which is not pushed yet. The report carries the `## Session rules` section too when the brief carries owner session rules.
 
-The final review also writes the **owner's guide** to `$BATON_MARKER_DIR/docs/goal/owner-guide.md` before you record a PASS: one page the owner reads before anything is pushed, from the diff, the reports and your own verification. Rewrite it on every final review.
+**Asked and delivered.** Acceptance criteria are the team's own words, and a request can be lost before it becomes one. So the final review also checks the branch against what the owner asked for: every numbered line under `## What you asked for` in `$BATON_MARKER_DIR/docs/goal/solution-proposal.md`, and every line of `$BATON_MARKER_DIR/docs/goal/later-requests.md` when it exists. For each one, find the behaviour in the diff and see it work (a test you ran, or the flow you exercised), then mark it:
+
+- **Done** - all of it works as asked.
+- **Partly** - some of it works; say what is missing.
+- **Not done** - it isn't there.
+
+A line the proposal lists under `## What you will not get` is Not done by agreement, since the owner approved that. Any other Partly or Not done is a BLOCKER: the owner asked for it and never agreed to lose it.
+
+The final review report (`$BATON_MARKER_DIR/docs/goal/final-review.md`) is the full record, and holds everything an engineer auditing the branch would want: Asked and delivered with the evidence for each line; Commits in reading order (`<sha> <subject>` and what to look at in it); Look here (3-5 `path:line` spots, riskiest first); How it was verified (commands and results, review findings and how they were resolved); Impact (existing features the change reaches, how each was checked, latency or load numbers before and after where measured); Not verified; Decisions (the path taken, the alternatives, why it won, the downside accepted); Deviations from the approved proposal or designs; Size (`git diff --shortstat` against the base, the number of commits, every over-engineering finding and whether it was removed); Rule files. Text the owner will paste somewhere (a PR body, a ticket, a channel post) goes in its own file next to it.
+
+The final review also writes the **owner's guide** to `$BATON_MARKER_DIR/docs/goal/owner-guide.md` before you record a PASS, and rewrites it on every final review. It is the only document the owner is sure to read, on a busy day, without having followed the session. They read it to answer two questions: did I get everything I asked for, and what do I have to do before this is pushed. `baton-item` refuses a PASS when the guide is missing, has no `## Asked and delivered` section, or is over 600 words.
 
 ```markdown
-# Owner's guide: <goal>
+# Owner's guide: <goal, as the owner would say it>
 
 ## Bottom line
-What the PR does for the goal, 2-3 lines.
-## Commits
-In reading order: `<sha> <subject>` - what to look at in it and why.
-## Look here
-3-5 `path:line` spots, riskiest first, each with why it matters.
-## How it was verified
-Commands and results; review findings and how they were resolved.
-## Impact
-Existing features the change reaches and how each was checked; latency or load numbers before and after, where measured.
-## Not verified
-What the agents could not check (prod data, external services, UI by eye) - where the owner's judgement is needed.
-## Decisions
-Each real choice made in the goal: the path taken, the alternatives, why it won, and the downside accepted.
-## Deviations
-From the approved proposal or designs, with the reason.
-## Size
-`git diff --shortstat` against the base, the number of commits, and every over-engineering finding raised in the item reviews and this one, with whether it was removed.
-## Rule files
-Which repository rule files applied; confirmed followed.
+Three lines. What someone using the product can do now that they couldn't before. `Delivered: <n> of <m> things you asked for.` What the owner does next.
+
+## Asked and delivered
+One numbered line per thing asked for. Lines that are not Done come first.
+1. **Not done** - <the request, in the owner's words>. <Why, and whether the owner agreed to it in the proposal.>
+2. **Partly** - <the request>. <What works. What is missing.>
+3. **Done** - <the request>. <What they will see, one sentence.>
+
+## Needs you
+Numbered, most important first. Everything the owner must decide, check by hand or know before saying ok: what the team could not verify, each choice they could reasonably want made differently, each change to behaviour that existed before, each departure from the approved proposal. One or two sentences each, ending with what to do about it. `Nothing.` when there is nothing.
+
 ## Try it
-1-3 commands to see it working.
+Up to three steps to see it working, in the product first, then a command.
+
+## More
+The path of the final review report, and of any paste-ready text.
 ```
+
+Write the guide for a reader who has not seen the code or the session:
+
+- Say what a person using the product sees or can do. Not which function, file or commit does it.
+- No commit hashes, test ids, item ids, requirement labels, review-round numbers, function names or type names. A file path appears only in Needs you, and only when the owner has to open that file.
+- Use the owner's own words for the things they asked for, not the names the team gave them.
+- Short sentences, one fact each. No shorthand such as "(accepted)" or "see above": say who accepted what.
+- Never write "everything passes" or "ready to push" in the Bottom line while a line is Partly or Not done or Needs you has an entry: say the count and the next step.
+- Leave out anything that would not change what the owner does. It belongs in the report.
 
 ## Critiquing a Solution Proposal
 
@@ -77,6 +91,7 @@ There is no diff and nothing to record with `baton-item`. Read the proposal and 
 - does the recommendation address the problem - for a problem report, the root cause, not a symptom?
 - is a better option missing, or one dismissed for a wrong reason? Is a simpler one missing, or is the recommendation bigger than the goal needs?
 - are risk, blast radius and size understated? Are the existing features put at risk and the latency or load cost named? Cross-check Affected Surfaces and Existing Implementation & Placement; a wrong home or duplicated capability is a BLOCKER.
+- does `What you asked for` hold every separate thing in the Original Request, and does `What you will not get` name every one the backlog leaves out, defers or changes? A request missing from both is a BLOCKER.
 - does the backlog cover the goal and nothing beyond it, in an order its dependencies allow, each item independently reviewable?
 - does the recommendation state its downsides?
 - is every decision the user should confirm listed?

@@ -269,22 +269,24 @@ When the backlog is done and the final reviewer has passed the whole branch
 (code, acceptance criteria, rule files and the commit series, read top to
 bottom), the conductor stops, always, also with `--think`. It sends you the path
 of the **owner's guide**, `.baton/s/<id>/docs/goal/owner-guide.md`, written by
-the final reviewer, and its bottom line, and sends a desktop notification. The
-guide is one page:
+the final reviewer, with its bottom line and every gap it lists, and sends a
+desktop notification. The guide is written for someone who has not followed the
+session: plain words, no commit hashes or function names, at most 600 words.
 
 ```
-Bottom line          what the PR does for the goal, 2-3 lines
-Commits              in reading order: <sha> <subject> - what to look at in it and why
-Look here            3-5 path:line spots, riskiest first, each with why it matters
-How it was verified  commands and results; review findings and how they were resolved
-Impact               existing features the change reaches and how each was checked; latency or load numbers before and after
-Not verified         what the agents could not check - where your judgement is needed
-Decisions            each real choice: path taken, alternatives, why it won, downside accepted
-Deviations           from the approved proposal or designs, with the reason
-Size                 diff shortstat, commit count, over-engineering found and removed
-Rule files           which repository rule files applied; confirmed followed
-Try it               1-3 commands to see it working
+Bottom line          what a user can do now, how many of the things you asked for were delivered, what you do next
+Asked and delivered  one line per thing you asked for: Done, Partly or Not done, gaps first
+Needs you            what to decide, check by hand or know before you say ok
+Try it               up to three steps to see it working
+More                 where the full final review report is
 ```
+
+The list of things you asked for comes from the proposal, which opens with
+"What you asked for", "What you will get" and "What you will not get", plus
+anything you ask for later. A request that is missing or half built without
+your agreement fails the final review. Commits, verification, impact, decisions
+and size are in the final review report, `docs/goal/final-review.md`.
+`baton-item` refuses a final PASS without a guide in this shape.
 
 Your reply decides what happens next:
 

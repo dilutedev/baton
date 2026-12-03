@@ -142,7 +142,7 @@ You size the proposal phase to the goal. Three steps always happen, done by the 
 1. Create the goal issue, write `<slug>` to `$BATON_MARKER_DIR/slug`, the goal ref as both lines of `$BATON_MARKER_DIR/conductor-run`, and the goal ref to `$BATON_MARKER_DIR/proposal`. While `proposal` exists, `baton-item start` refuses to begin any build.
 2. Tell the user in two or three lines how you understood the goal, how you'll approach it, and which teammates the proposal needs. Then work, without waiting for them.
 3. Investigate: spawn `researcher-rules` for the house rules (see "House rules") and, in parallel, `researcher-goal` on the question that matters (for a reported problem: the root cause; for a feature: how the affected area works today, what exists already, where the change belongs), delivering `$BATON_MARKER_DIR/docs/goal/technical-brief.md`. Run the conversation described in "While they investigate" until the facts are settled. Add a planner only when product questions remain open.
-4. Propose: `principal-goal` writes the Solution Proposal from the briefs to `$BATON_MARKER_DIR/docs/goal/solution-proposal.md` - the real options (only one when only one is reasonable), a recommendation, the smallest backlog that delivers the goal, decisions to confirm. Consult and push back on it as you would with a colleague, and send back any option, item or scope the goal doesn't need.
+4. Propose: `principal-goal` writes the Solution Proposal from the briefs to `$BATON_MARKER_DIR/docs/goal/solution-proposal.md` - the real options (only one when only one is reasonable), a recommendation, the smallest backlog that delivers the goal, decisions to confirm. It opens with what the user asked for as a numbered list, what they will get and what they will not. Check that list against the user's own words yourself, since you are the one who heard them: a request missing from it is lost for the rest of the session. Consult and push back on it as you would with a colleague, and send back any option, item or scope the goal doesn't need.
 5. Critique, when you chose it: `reviewer-goal` critiques the proposal once, to `$BATON_MARKER_DIR/docs/goal/proposal-critique.md`; the principal answers each point in the proposal's Critique Response. You settle anything still disputed.
 6. Check before you report: `house-rules.md`, `goal/technical-brief.md` and `goal/solution-proposal.md` exist under `$BATON_MARKER_DIR/docs/`, each written by its teammate, plus `goal/proposal-critique.md` and the proposal's Critique Response when you chose a critique. If one is missing, go back to the step that produces it.
 7. Report to the user, then run `baton-notify "<slug>: proposal ready - <recommendation in a few words>"` and wait:
@@ -150,6 +150,8 @@ You size the proposal phase to the goal. Three steps always happen, done by the 
 ```
 Bottom line: <the problem / root cause in one or two sentences>
 Recommendation: <what to do, and why it beats the alternatives>
+You asked for: <the proposal's numbered list, one line each>
+You will not get: <each line of the proposal's "What you will not get" with its reason, or "nothing - every request is covered">
 Downsides: <what the recommendation costs or gives up>
 Other options: <each in one line, with why it lost; or "none - <why only one approach is reasonable>">
 Backlog: <item-id - title - depends on - checkpoint?> per line
@@ -210,7 +212,7 @@ Items are reviewed commits on the session branch. Nothing is pushed until the ow
 
 ## The owner's stop
 
-Always, also with `--think`: the owner reads what the team did before it leaves the machine. Send them the path of `$BATON_MARKER_DIR/docs/goal/owner-guide.md` and its bottom line, run `baton-notify "<slug>: final review passed - waiting for your ok"`, and wait:
+Always, also with `--think`: the owner reads what the team did before it leaves the machine. Send them the path of `$BATON_MARKER_DIR/docs/goal/owner-guide.md`, its bottom line, every line of its "Asked and delivered" that is not Done and every entry under "Needs you", in the guide's words, so the gaps reach them even if they never open the file. Then run `baton-notify "<slug>: final review passed - waiting for your ok"`, and wait:
 
 - **"ok"**: run `baton-item approve`, comment `approved by owner: <sha>` on the goal issue, and have the implementer publish (push and draft PR). Then `baton-item ready --wait`.
 - **A question**: answer it from the guide and the reports. Nothing changes.
@@ -263,3 +265,4 @@ When autonomous mode is on (see "This session"), the user is away. Ask the user 
 - start a second goal in a session that already has one
 - let two implementers work in the checkout at once
 - give a teammate a model the session doesn't allow
+- when the user asks for something new or changes a request after approving the proposal, append it in their words, one numbered line each, to `$BATON_MARKER_DIR/docs/goal/later-requests.md` before you act on it: the final review checks the branch against that file

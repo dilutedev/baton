@@ -437,6 +437,11 @@ cmd_final_review() {
     require_session_branch
     require_clean
     [ "$commit" = "$(head_commit)" ] || fail "PASS must be for the current session tip $(head_commit | cut -c1-12)"
+    local owner_guide="$marker_dir/docs/goal/owner-guide.md" guide_words
+    [ -s "$owner_guide" ] || fail "the owner's guide is missing - write $owner_guide before recording a PASS"
+    grep -q '^## Asked and delivered' "$owner_guide" || fail "the owner's guide has no '## Asked and delivered' section"
+    guide_words="$(wc -w <"$owner_guide")"
+    [ "$guide_words" -le 600 ] || fail "the owner's guide is $guide_words words - the limit is 600; move detail to the final review report"
   fi
   post_kata "$(goal_ref)" "final review: $verdict_word
 reviewed: $commit

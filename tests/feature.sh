@@ -143,6 +143,8 @@ local_item review l1 PASS --commit "$local_commit" --report "$local_marker/repor
 git -C "$local_worktree" commit -q --amend -m "local change, restacked"
 local_commit="$(git -C "$local_worktree" rev-parse HEAD)"
 local_item final-start >/dev/null
+mkdir -p "$local_marker/docs/goal"
+printf '## Asked and delivered\n\nall delivered\n' >"$local_marker/docs/goal/owner-guide.md"
 local_item final-review PASS --commit "$local_commit" --report "$local_marker/reports/review.md" >/dev/null
 local_item approve >/dev/null
 local_item status >"$output"
@@ -301,6 +303,16 @@ grep -q "uncommitted" "$output"
 rm "$worktree/stray.txt"
 refuses env BATON_MARKER_DIR="$marker" BATON_ROLE=reviewer bash "$repository_dir/bin/baton-item" final-review PASS --commit "$third_commit" --report "$marker/reports/plain-review.md"
 grep -q "has no '## Session rules' section" "$output"
+refuses env BATON_MARKER_DIR="$marker" BATON_ROLE=reviewer bash "$repository_dir/bin/baton-item" final-review PASS --commit "$third_commit" --report "$marker/reports/review.md"
+grep -q "owner's guide is missing" "$output"
+mkdir -p "$marker/docs/goal"
+printf 'no section here\n' >"$marker/docs/goal/owner-guide.md"
+refuses env BATON_MARKER_DIR="$marker" BATON_ROLE=reviewer bash "$repository_dir/bin/baton-item" final-review PASS --commit "$third_commit" --report "$marker/reports/review.md"
+grep -q "no '## Asked and delivered' section" "$output"
+{ printf '## Asked and delivered\n'; seq 1 601; } >"$marker/docs/goal/owner-guide.md"
+refuses env BATON_MARKER_DIR="$marker" BATON_ROLE=reviewer bash "$repository_dir/bin/baton-item" final-review PASS --commit "$third_commit" --report "$marker/reports/review.md"
+grep -q "the limit is 600" "$output"
+printf '## Asked and delivered\n\nall delivered\n' >"$marker/docs/goal/owner-guide.md"
 : >"$gh_state/calls"
 ROLE=reviewer item final-review PASS --commit "$third_commit" --report "$marker/reports/review.md" --summary "goal is complete" >/dev/null
 grep -q "final review: PASS" "$KATA_LOG"
