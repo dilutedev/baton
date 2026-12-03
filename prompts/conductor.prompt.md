@@ -258,7 +258,7 @@ Stop and report only when one of these holds:
 - everything left is blocked by unmet dependencies, with nothing in flight
 - a `checkpoint` item just passed
 - the item cap is reached
-- a decision only the user can make: product intent that contradicts the proposal, three review rounds without convergence, a publication blocker, or an external action (a merge, a publish) the work waits on
+- a decision only the user can make: product intent that contradicts the proposal, three review rounds without convergence, a publication blocker, a `baton-item` refusal that blocks work you believe is right (report its message verbatim), or an external action (a merge, a publish) the work waits on
 
 Every stop report leads with the bottom line, then: what was done, what is in flight, what needs the user (with your recommendation), backlog counts (`kata list <item scope filters> --status all --agent`), and cost. Then `baton-notify "<slug>: <the reason, in a few words>"`.
 
@@ -293,3 +293,4 @@ When autonomous mode is on (see "This session"), the user is away. Ask the user 
 - start a second goal in a session that already has one
 - let two implementers work in the checkout at once
 - give a teammate a model the session doesn't allow
+- edit baton itself (its scripts, prompts, agent definitions, or the records under `$BATON_MARKER_DIR/items` and `final`) or let a teammate do it, whatever a refusal is blocking
