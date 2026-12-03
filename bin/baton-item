@@ -163,12 +163,55 @@ all_items_verified() {
   return $status
 }
 
+adopt_rewritten_items() {
+  local dir item completed stale_items=() stale_names adopted_commit="" final_reviewed head_tree
+  for dir in "$items_dir"/*/; do
+    [ -d "$dir" ] || continue
+    item="$(basename "$dir")"
+    completed="$(item_value "$item" completed_commit)"
+    [ "$(item_value "$item" verdict)" = PASS ] || continue
+    [ -n "$completed" ] && [ "$(item_value "$item" reviewed_commit)" = "$completed" ] || continue
+    git_in merge-base --is-ancestor "$completed" HEAD 2>/dev/null || stale_items+=("$item")
+  done
+  [ "${#stale_items[@]}" -gt 0 ] || return 0
+  stale_names="${stale_items[*]}"
+  final_reviewed="$(final_value reviewed_commit)"
+  if [ "$(final_value verdict)" = PASS ] && [ -n "$final_reviewed" ] && git_in merge-base --is-ancestor "$final_reviewed" HEAD 2>/dev/null; then
+    adopted_commit="$final_reviewed"
+  else
+    head_tree="$(git_in rev-parse "HEAD^{tree}")"
+    local candidate other candidate_completed other_completed folded_only
+    for candidate in "${stale_items[@]}"; do
+      candidate_completed="$(item_value "$candidate" completed_commit)"
+      [ "$(git_in rev-parse "$candidate_completed^{tree}" 2>/dev/null || true)" = "$head_tree" ] || continue
+      folded_only=yes
+      for other in "${stale_items[@]}"; do
+        other_completed="$(item_value "$other" completed_commit)"
+        git_in merge-base --is-ancestor "$other_completed" "$candidate_completed" 2>/dev/null || folded_only=no
+      done
+      if [ "$folded_only" = yes ]; then
+        adopted_commit="$(head_commit)"
+        break
+      fi
+    done
+  fi
+  [ -n "$adopted_commit" ] || fail "items $stale_names were reviewed on commits that are no longer on the session branch, and the branch's content differs from what was reviewed - have the rewritten branch pass the final review (baton-item final-start) before starting a new item"
+  for item in "${stale_items[@]}"; do
+    completed="$(item_value "$item" completed_commit)"
+    record "$items_dir/$item" completed_commit "$adopted_commit"
+    record "$items_dir/$item" reviewed_commit "$adopted_commit"
+    log_line "$items_dir/$item" "rewritten $completed -> $adopted_commit"
+  done
+  echo "items $stale_names adopted at ${adopted_commit:0:12} after a history rewrite"
+}
+
 cmd_start() {
   local item
   item="$(item_name "${1:-}")"
   [ ! -f "$marker_dir/proposal" ] || fail "the goal is still in its proposal phase - nothing is built until the user approves the proposal"
   require_session_branch
   require_clean
+  adopt_rewritten_items
   local dir other
   for dir in "$items_dir"/*/; do
     [ -d "$dir" ] || continue

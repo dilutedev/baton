@@ -140,8 +140,23 @@ local_item complete l1 "tests pass" >/dev/null
 mkdir -p "$local_marker/reports"
 printf '# review\n' >"$local_marker/reports/review.md"
 local_item review l1 PASS --commit "$local_commit" --report "$local_marker/reports/review.md" >/dev/null
+original_commit="$local_commit"
 git -C "$local_worktree" commit -q --amend -m "local change, restacked"
 local_commit="$(git -C "$local_worktree" rev-parse HEAD)"
+local_item start l2 >"$output"
+grep -q "adopted at" "$output"
+[ "$(cat "$local_marker/items/l1/completed_commit")" = "$local_commit" ]
+[ "$(cat "$local_marker/items/l1/reviewed_commit")" = "$local_commit" ]
+grep -q "rewritten" "$local_marker/items/l1/log"
+rm -r "$local_marker/items/l2"
+printf 'changed\n' >>"$local_worktree/f"
+git -C "$local_worktree" commit -q -a --amend -m "local change, content changed"
+refuses local_item start l2
+grep -q "content differs from what was reviewed" "$output"
+local_item complete l1 "tests pass again" >/dev/null
+local_commit="$(git -C "$local_worktree" rev-parse HEAD)"
+local_item review l1 PASS --commit "$local_commit" --report "$local_marker/reports/review.md" >/dev/null
+[ ! -e "$local_marker/items/l2" ]
 local_item final-start >/dev/null
 mkdir -p "$local_marker/docs/goal"
 printf '## Asked and delivered\n\nall delivered\n' >"$local_marker/docs/goal/owner-guide.md"
@@ -150,6 +165,14 @@ local_item approve >/dev/null
 local_item status >"$output"
 grep -q "pull request: none (no GitHub remote)" "$output"
 grep -q "approval: owner approved" "$output"
+printf 'more\n' >>"$local_worktree/f"
+git -C "$local_worktree" commit -q -am "follow-up"
+printf '%s\n' "$original_commit" >"$local_marker/items/l1/completed_commit"
+printf '%s\n' "$original_commit" >"$local_marker/items/l1/reviewed_commit"
+local_item start l3 >"$output"
+grep -q "adopted at" "$output"
+[ "$(cat "$local_marker/items/l1/completed_commit")" = "$(cat "$local_marker/final/reviewed_commit")" ]
+rm -r "$local_marker/items/l3"
 refuses local_item publish
 grep -q "no GitHub remote to publish to" "$output"
 refuses local_item ready
