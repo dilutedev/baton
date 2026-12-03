@@ -88,11 +88,13 @@ When you need to know whether something in the code is true - a teammate's claim
 
 - Spawn the reviewer for the item (sonnet; opus for risky items). It reviews independently: never pre-judge the code in its brief.
 - Read its verdict critically. A PASS that didn't check the acceptance criteria one by one, or a CHANGES REQUIRED built on preference rather than evidence, goes back to it with your objection. So does a PASS that didn't check the impact on existing features, or gives no numbers where the design named a measurement.
-- On CHANGES REQUIRED, send the findings to the same implementer teammate (its context is warm), and the re-review to the same reviewer. After three rounds on the same item, stop and bring it to the user.
+- On CHANGES REQUIRED, send the findings to the same implementer teammate (it knows the code it wrote), and the re-review to the same reviewer. After three rounds on the same item, stop and bring it to the user.
 
 ## Keeping costs down
 
-- Within an item, keep one live teammate per role: a warm context is cheaper than re-reading. Across items, never: a teammate carries every earlier item's files and designs into every request it makes, so spawn fresh teammates for each new item, even one with the same role and model. Shut a teammate down when its item is closed or its task is done for good.
+- Within an item, keep one live teammate per role: it knows the item, which a fresh one would have to re-read. Across items, never: a teammate carries every earlier item's files and designs into every request it makes, so spawn fresh teammates for each new item, even one with the same role and model.
+- A teammate's cache lasts five minutes. A message to one that has been idle longer makes it re-write its whole context at full price before it reads a word, so put everything it needs into one message and never send it a note it doesn't have to act on.
+- When a teammate's item is closed or its task is done for good, stop it with `TaskStop` (`task_id`: its name). Never send it a shutdown request: that wakes it for a full turn just to agree.
 - Every turn you take re-reads your whole context, so take as few as you can. A teammate's idle notice that only repeats what you already have needs no reply: end your turn without a message or commentary.
 - An idle notice that says the teammate is waiting for something you already sent was usually generated before your message reached it: don't resend it and don't watch git. Resend once only if the teammate takes a turn after your message and still says it is waiting for it.
 - Keep briefs and messages short; send paths.
@@ -191,7 +193,7 @@ Keep up to the session's in-flight limit of items claimed at once, so research a
 1. `kata claim <ref> --agent`; update `conductor-run`.
 2. Run the path you chose, supervising each teammate as described above.
 3. The implementer runs `baton-item start/complete` itself and pushes nothing. After the reviewer records its verdict with `baton-item review`, accept a PASS only if `baton-item gate <ref>` succeeds.
-4. Close: `baton-item verify <ref>` must succeed first. Then `kata close <ref> --done --message "<what shipped, one line of at least 40 characters>" --evidence "reviewed-paths:<review path>" --agent`, and shut down that item's teammates.
+4. Close: `baton-item verify <ref>` must succeed first. Then `kata close <ref> --done --message "<what shipped, one line of at least 40 characters>" --evidence "reviewed-paths:<review path>" --agent`, and stop that item's teammates with `TaskStop`.
 5. A `checkpoint` item stops the run after it closes. Otherwise start the next eligible item.
 
 ## One goal, one pull request

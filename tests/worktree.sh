@@ -144,6 +144,7 @@ grep -q "^- Publication: no GitHub remote" "$first_marker/conductor.prompt.md"
 for role in researcher planner principal implementer reviewer; do
   agent_file="$HOME/.claude/agents/baton-$role.md"
   head -n 2 "$agent_file" | grep -qx "name: baton-$role"
+  grep -qx "autoCompactWindow: 150000" "$agent_file"
   grep -q "^# Working on a baton team" "$agent_file"
 done
 grep -q "owner-guide.md" "$HOME/.claude/agents/baton-reviewer.md"

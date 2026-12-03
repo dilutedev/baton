@@ -440,7 +440,7 @@ install_agents() {
     fi
     tmp="$(mktemp)"
     {
-      printf -- '---\nname: baton-%s\ndescription: "%s"\nmodel: %s\n%s\n---\n\n' \
+      printf -- '---\nname: baton-%s\ndescription: "%s"\nmodel: %s\nautoCompactWindow: 150000\n%s\n---\n\n' \
         "$role" "$(role_description "$role")" "$(role_default_model "$role")" "$AGENT_MARKER"
       cat "$PROMPT_DIR/$role.prompt.md"
       printf '\n---\n\n'

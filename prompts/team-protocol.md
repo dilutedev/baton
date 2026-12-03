@@ -71,15 +71,15 @@ Every token you spend is the user's money.
 
 Wait for every command you start, in the same turn. Never end your turn while something you started is still running: nothing wakes you when it finishes, and the conductor will believe you are still working.
 
-- A command that can outlast one tool call (a mutation run, a full or end-to-end suite): start it detached, with its log and exit code in files, then wait for it with foreground calls until the exit-code file exists:
+- A command that can run longer than four minutes (a mutation run, a full or end-to-end suite): start it detached, with its log and exit code in files, then wait for it with foreground calls until the exit-code file exists:
 
   ```
   mkdir -p "$BATON_MARKER_DIR/jobs"
   nohup bash -c '<command> >"$BATON_MARKER_DIR/jobs/<name>.log" 2>&1; echo $? >"$BATON_MARKER_DIR/jobs/<name>.exit"' >/dev/null 2>&1 & echo $! >"$BATON_MARKER_DIR/jobs/<name>.pid"
-  for i in $(seq 100); do [ -f "$BATON_MARKER_DIR/jobs/<name>.exit" ] || ! kill -0 "$(cat "$BATON_MARKER_DIR/jobs/<name>.pid")" 2>/dev/null && break; sleep 5; done; cat "$BATON_MARKER_DIR/jobs/<name>.exit" 2>/dev/null || tail -n 5 "$BATON_MARKER_DIR/jobs/<name>.log"
+  for i in $(seq 54); do [ -f "$BATON_MARKER_DIR/jobs/<name>.exit" ] || ! kill -0 "$(cat "$BATON_MARKER_DIR/jobs/<name>.pid")" 2>/dev/null && break; sleep 5; done; cat "$BATON_MARKER_DIR/jobs/<name>.exit" 2>/dev/null || tail -n 5 "$BATON_MARKER_DIR/jobs/<name>.log"
   ```
 
-  Repeat the last line until it prints the exit code. If the process is gone and there is no exit file, the job was killed: say so rather than waiting. Never find a job with `pgrep` or `ps | grep` on a pattern: it matches your own command line.
+  Give the waiting call a timeout of 300000 ms and repeat it until it prints the exit code. Every call re-reads your whole context and your cache lasts five minutes, so one wait of four and a half minutes costs least: shorter waits mean more calls, and a longer one re-writes your whole context. If the process is gone and there is no exit file, the job was killed: say so rather than waiting. Never find a job with `pgrep` or `ps | grep` on a pattern: it matches your own command line.
 - A suite only one run of fits on the machine at a time (a browser end-to-end suite), where `flock` exists: run it as `flock "$HOME/.baton/<suite>.lock" <command>`, so runs from other sessions queue instead of failing.
 - Never move `HEAD` (`reset`, `checkout`, `switch`, `stash`) to make a tool see a range of commits. Give the tool the base instead, or check out the commit into a temp dir with `git archive`.
 
