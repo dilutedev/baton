@@ -428,7 +428,15 @@ session stands, so it picks up without being prompted. It is a fresh
 conversation: Claude Code doesn't bring back agent-team teammates, so the
 conductor spawns new ones as it needs them. Continuity comes from what's
 durable: the kata backlog and its comments, the marker dir (briefs, reviews,
-`baton-item` records), and the worktree.
+`baton-item` records), the worktree, and the **session log**
+(`.baton/s/<id>/docs/session-log.md`), where the conductor writes down what you
+asked for, what was decided and what it is waiting on you for.
+
+The resume message names the stage the session was in: proposal, an item in
+flight, final review underway, your ok pending, approved, or finished. The
+conductor's first reply is always the same recap (goal, done, now, waiting on
+you, next). Work that was in flight continues; anything waiting on you stays
+waiting.
 
 ### Claude Code accounts (`--alias`)
 

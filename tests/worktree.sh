@@ -213,7 +213,31 @@ printf 'review\n' >"$second_marker/final/phase"
 "$baton" resume "$second_session" "$local_repo" >/dev/null
 grep -q "^args:.*Its goal issue is goal1. The goal is in finalization" "$CLAUDE_LOG"
 ! grep -q "item last in flight" "$CLAUDE_LOG" || exit 1
-rm -r "$second_marker/final" "$second_marker/slug" "$second_marker/conductor-run"
+grep -q "^args:.*the final review is not finished" "$CLAUDE_LOG"
+grep -q "^args:.*After a resume section" "$CLAUDE_LOG"
+! grep -q "session-log.md" "$CLAUDE_LOG" || exit 1
+
+printf 'PASS\n' >"$second_marker/final/verdict"
+: >"$CLAUDE_LOG"
+"$baton" resume "$second_session" "$local_repo" >/dev/null
+grep -q "^args:.*my ok is pending" "$CLAUDE_LOG"
+
+printf 'abc123\n' >"$second_marker/final/approved_commit"
+: >"$CLAUDE_LOG"
+"$baton" resume "$second_session" "$local_repo" >/dev/null
+grep -q "^args:.*I approved the final review" "$CLAUDE_LOG"
+
+printf 'ready\n' >"$second_marker/final/phase"
+: >"$CLAUDE_LOG"
+"$baton" resume "$second_session" "$local_repo" >/dev/null
+grep -q "^args:.*The goal is finished" "$CLAUDE_LOG"
+
+mkdir -p "$second_marker/docs"
+printf 'asked for a thing\n' >"$second_marker/docs/session-log.md"
+: >"$CLAUDE_LOG"
+"$baton" resume "$second_session" "$local_repo" >/dev/null
+grep -q "^args:.*session-log.md first" "$CLAUDE_LOG"
+rm -r "$second_marker/final" "$second_marker/docs" "$second_marker/slug" "$second_marker/conductor-run"
 
 remote_repo="$test_root/remote.git"
 upstream="$test_root/upstream"

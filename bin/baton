@@ -791,20 +791,31 @@ resume_message() {
   session_label="baton-session-$(basename "$marker_dir")"
   if [ -f "$marker_dir/slug" ]; then
     message="Resuming this session - no new goal from me. This session's backlog is exactly the kata issues labeled $session_label (its goal is labeled backlog-$(cat "$marker_dir/slug") too) and nothing else. Your teammates from before are gone; spawn fresh ones as you need them."
+    if [ -s "$marker_dir/docs/session-log.md" ]; then
+      message="$message Read $marker_dir/docs/session-log.md first: it holds what I asked for, what we decided and what you were waiting on me for."
+    fi
     if [ -f "$marker_dir/conductor-run" ]; then
       goal_ref="$(sed -n 1p "$marker_dir/conductor-run")"
       item_ref="$(sed -n 2p "$marker_dir/conductor-run")"
       message="$message Its goal issue is $goal_ref."
       if [ -f "$marker_dir/final/phase" ]; then
-        message="$message The goal is in finalization: every item has passed review. Run baton-item status: without a final PASS on the tip, the final review continues; with one, the owner's ok is pending, so ask for it rather than starting anything new."
+        if [ "$(cat "$marker_dir/final/phase")" = ready ]; then
+          message="$message The goal is finished: its pull request was reported ready to merge. Start nothing new; tell me where it stands and wait for me."
+        elif [ -s "$marker_dir/final/approved_commit" ]; then
+          message="$message I approved the final review. Run baton-item status: publish if the branch isn't published yet, otherwise check the pull request with baton-item ready."
+        elif [ "$(cat "$marker_dir/final/verdict" 2>/dev/null)" = PASS ]; then
+          message="$message The goal is in finalization: the final review passed and my ok is pending. Show me the owner's guide again and wait; never approve on my behalf."
+        else
+          message="$message The goal is in finalization: every item has passed review and the final review is not finished. Run baton-item status and continue it."
+        fi
       elif [ -n "$item_ref" ] && [ "$item_ref" != "$goal_ref" ]; then
         message="$message The item last in flight was $item_ref - check its state in kata and the worktree before deciding what to do next."
       fi
     fi
     if [ -f "$marker_dir/proposal" ]; then
-      message="$message This session is still in its proposal phase - nothing has been approved for building. Pick it up as your prompt's Proposal phase section describes."
+      message="$message This session is still in its proposal phase - nothing has been approved for building. Follow your prompt's After a resume section."
     else
-      message="$message Continue from wherever it left off."
+      message="$message Follow your prompt's After a resume section."
     fi
   else
     message="Resuming this session - no goal has been given yet. Don't pick up other open kata issues; wait for my goal."

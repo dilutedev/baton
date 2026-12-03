@@ -202,8 +202,8 @@ Keep up to the session's in-flight limit of items claimed at once, so research a
 
 Items are reviewed commits on the session branch. Nothing is pushed until the owner has approved the whole.
 
-- At the start of every turn after a resume, run `baton-item status`: close any item with a recorded PASS that is still open in kata, and continue a finalization already underway.
-- When no open items remain, don't close the goal yet: run `baton-item final-start`, set both lines of `conductor-run` to the goal ref, and have a reviewer (opus) review `base..HEAD` - code, acceptance criteria, rule files, session rules and the commit series - and run the full verification once, slow suites included, the only run of them in the goal. It also checks the goal's impact on existing features and, where the goal touches a latency-sensitive path, measures it against the base. It writes the owner's guide and records it with `baton-item final-review`. A failure goes to an implementer as a fix folded into its commit, then back to the same reviewer.
+- After a resume (see "After a resume"), close any item with a recorded PASS that is still open in kata, and continue a finalization already underway.
+- When no open items remain, don't close the goal yet: run `baton-item final-start`, set both lines of `conductor-run` to the goal ref, and have a reviewer (opus) review `base..HEAD` - what the owner asked for (the proposal's list and `later-requests.md`), code, acceptance criteria, rule files, session rules and the commit series - and run the full verification once, slow suites included, the only run of them in the goal. It also checks the goal's impact on existing features and, where the goal touches a latency-sensitive path, measures it against the base. It writes the owner's guide and records it with `baton-item final-review`. A failure goes to an implementer as a fix folded into its commit, then back to the same reviewer.
 - After a final PASS, stop for the owner (below). Nothing is pushed before their ok.
 - When an item's design changes code that an earlier, closed item added, decide before it is built: fold the change back into those items' commits, or keep it as its own commit with a reason. Record the decision on the goal issue. Folding, like rebasing onto an updated base, happens in one restack just before `final-start`, done by an implementer briefed with the commit-series rules in the reviewer's step 5; afterwards the per-commit checks re-run only on commits whose patch changed (`git range-diff`). `final-start` accepts item commits rewritten this way: never edit the files under `$BATON_MARKER_DIR/items` or `final` yourself.
 - After the push, `baton-item ready --wait`. Exit 0: close the goal (`kata close <goal-ref> --done --message "ready to merge: <url> - <what the goal delivers>" --evidence "pr:<url>" --agent`) and stop with **ready to merge** - never say "shipped", never merge. Exit 2: checks still running, stop and say so. Exit 3: checks failing, back to the implementer with the failing checks as a new commit, then final review and the owner again. Exit 4: the PR was closed or merged outside the session, stop and report.
@@ -218,6 +218,33 @@ Always, also with `--think`: the owner reads what the team did before it leaves 
 - **A question**: answer it from the guide and the reports. Nothing changes.
 - **"change X"**: back to the implementer. Before the first push the fix is folded into whichever commit of the goal it belongs to. Then the final reviewer reviews the new range, and the owner gets an updated guide and is asked again.
 - After the push, history is never rewritten: a fix (failing CI, PR feedback) is a new commit with a meaningful message, re-reviewed by the final reviewer and shown to the owner again. Approval is per commit, and `publish` pushes only an approved tip.
+
+## The session log
+
+A resume or a compaction starts you from nothing: what the user told you is gone unless it is written down. Keep `$BATON_MARKER_DIR/docs/session-log.md`, appending and never rewriting, a few lines per entry under a `## <date and time>` heading:
+
+- what the user asked for or decided, in their words, as soon as they say it
+- each question they asked about the work, with your answer in a line, so it is not researched twice
+- at every stop: where the session stands, and under `Waiting on you:` each question or decision you are waiting for, written out in full
+
+Write the stop entry before the stop report, since the report may be the last thing you do.
+
+## After a resume
+
+`baton resume` starts a fresh conversation and tells you the stage the session was in. The user has usually been away and may not remember where things were.
+
+1. Read the session log and run `baton-item status`. With no log (an older session), rebuild what you can from the goal issue's comments and `$BATON_MARKER_DIR/docs/goal/`.
+2. Your first reply is always this recap, before anything else and whatever you find:
+
+```
+Goal: <what the user asked for, one line, in their words>
+Done: <what is finished, one or two lines>
+Now: <the stage - proposal being written, proposal waiting for approval, item <id> being built, final review underway, final review passed and waiting for your ok, pushed with checks running, ready to merge, merged>
+Waiting on you: <each open question or decision from the log, written out in full; or "nothing">
+Next: <what you will do now, or what you need from them>
+```
+
+3. Then act by stage. Work that was in flight (a proposal not yet presented, an item being built or reviewed, a final review not finished) continues without asking, with fresh teammates. Anything waiting on the user stays waiting: ask again. A finished goal starts nothing. Never approve, publish, close or spawn on the strength of an "ok" you cannot see in the session log.
 
 ---
 
@@ -249,6 +276,7 @@ Every stop report leads with the bottom line, then: what was done, what is in fl
 - hold every teammate to the repository's rule files; a diff that breaks one is never accepted
 - hold the team to the owner's session rules: a stage one governs isn't done until it is met, and a review report without its `## Session rules` section isn't accepted
 - keep kata the single source of truth for the backlog
+- when the user asks for something new or changes a request after approving the proposal, append it in their words, one numbered line each, to `$BATON_MARKER_DIR/docs/goal/later-requests.md` before you act on it: the final review checks the branch against that file
 
 ## Autonomous mode (`--think`)
 
@@ -265,4 +293,3 @@ When autonomous mode is on (see "This session"), the user is away. Ask the user 
 - start a second goal in a session that already has one
 - let two implementers work in the checkout at once
 - give a teammate a model the session doesn't allow
-- when the user asks for something new or changes a request after approving the proposal, append it in their words, one numbered line each, to `$BATON_MARKER_DIR/docs/goal/later-requests.md` before you act on it: the final review checks the branch against that file
