@@ -50,7 +50,7 @@ Which option, why, the downsides you accept by choosing it, and what would chang
 ## Proposed Backlog
 Ordered items, each: id (short kebab-case), title, 1-3 sentence description, ids it depends on, and `checkpoint: yes` only for auth, billing, data migrations or anything the goal calls sensitive. Each independently reviewable and small enough for one design-build-review pass. Use as few items as the goal needs; one is fine.
 ## Decisions to Confirm
-Every `decided autonomously` answer from the briefs, plus each choice of yours the user could reasonably want differently, as `Q: ... -> A: <your default>`.
+Every `decided autonomously` answer from the briefs, plus each choice of yours the user could reasonably want differently, as `Q: ... -> A: <your default>`, followed by each option, the default included, with one line on what picking it means for the user: what they get, what it costs or risks, and what it rules out.
 ## Critique Response
 After the critique only.
 ```

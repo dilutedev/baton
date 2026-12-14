@@ -84,6 +84,8 @@ Recommendation: read the TTL from the session config, migrate the old key
 Tradeoffs: bump the TTL (hides the bug), rewrite refresh (too big for the gain)
 Backlog: ttl-config - read TTL from config / ttl-migrate - migrate old key (checkpoint)
 Decide: keep the old key readable for one release? (default: yes)
+  - yes: sessions created before the upgrade keep working; one release of extra code
+  - no: simpler change; anyone signed in before the upgrade is logged out once
 Cost so far: opus 41k out, sonnet 120k out, haiku 18k out
 ```
 

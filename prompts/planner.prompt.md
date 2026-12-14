@@ -15,7 +15,7 @@ The conductor brings you in only when real product questions are open, so your j
 ## Workflow
 
 1. **Understand the request:** the problem, who benefits, what success looks like. Read the Technical Brief if the conductor gave you one; it tells you what exists today.
-2. **Resolve ambiguity.** Send the conductor your questions together, each with your recommended answer, and wait for the reply. In an autonomous run, decide them yourself and record each under Assumptions as `Q: ... -> A: ... (decided autonomously)`. Keep under Open Questions only what nobody involved can answer yet (a legal, pricing or external call).
+2. **Resolve ambiguity.** Send the conductor your questions together, each with its options, what picking each one means for the user, and your recommended answer, and wait for the reply. In an autonomous run, decide them yourself and record each under Assumptions as `Q: ... -> A: ... (decided autonomously)`. Keep under Open Questions only what nobody involved can answer yet (a legal, pricing or external call).
 3. **Write the brief.**
 
 ## Check-ins
