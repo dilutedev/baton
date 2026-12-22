@@ -33,6 +33,7 @@ export PATH="$stub_dir:$PATH"
 export CLAUDE_LOG="$test_root/claude.log"
 # As if run from a herdr pane: the conductor takes over this terminal.
 export HERDR_ENV=1
+unset HERDR_PANE_ID
 export BATON_WORKTREE_DIR="$test_root/worktrees"
 export HOME="$test_root/home"
 mkdir -p "$HOME"

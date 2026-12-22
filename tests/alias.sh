@@ -21,6 +21,7 @@ chmod +x "$stub_dir/claude" "$stub_dir/kata"
 
 export PATH="$stub_dir:$PATH"
 export HERDR_ENV=1
+unset HERDR_PANE_ID
 export CLAUDE_LOG="$test_root/claude.log"
 export CLAUDE_API_LOG="$test_root/claude-api.log"
 export BATON_WORKTREE_DIR="$test_root/worktrees"

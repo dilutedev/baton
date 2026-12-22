@@ -24,6 +24,7 @@ chmod +x "$stub_dir/claude" "$stub_dir/omp" "$stub_dir/kata"
 
 export PATH="$stub_dir:$PATH"
 export HERDR_ENV=1
+unset HERDR_PANE_ID
 export CLAUDE_ARGS="$test_root/claude-args"
 export OMP_ARGS="$test_root/omp-args"
 export BATON_WORKTREE_DIR="$test_root/worktrees"
