@@ -89,6 +89,19 @@ Decide: keep the old key readable for one release? (default: yes)
 Cost so far: opus 41k out, sonnet 120k out, haiku 18k out
 ```
 
+### The board
+
+The board shows where a session stands without scrolling the chat: its goal,
+whether it is running, the stage (waiting for a goal, proposal phase,
+building, final review, waiting for your ok, publishing, ready to merge), the
+pull request, the conductor's latest update (what is happening now and what is
+waiting on you) and the backlog.
+
+In herdr, `start` and `resume` open it in a pane to the right of the
+conductor, and the pane closes when the session stops. Outside herdr, run
+`baton board --watch` yourself in another terminal. Without `--watch` it
+prints once.
+
 ### It chooses the model for every task
 
 You don't assign models. For each task the conductor picks the cheapest model
@@ -230,6 +243,8 @@ baton start [--base BRANCH] [--think] [--goal TEXT] [--alias NAME]
                              herdr workspace)
 baton status [REF] [DIR]     List every session for DIR, running or stopped;
                              with REF, show that session in full
+baton board [--watch] [REF] [DIR]
+                             Show where a session stands; --watch redraws until it stops
 baton resume [--alias NAME] [--backend claude|omp] [REF] [DIR]
                              Reopen a stopped session's conductor
 baton stop [REF] [DIR]       End a running session's conductor
@@ -632,6 +647,8 @@ the conductor stops after that many items.
 | `BATON_THINK` | you (optional) | `1` turns on autonomous mode, like `--think` |
 | `BATON_CHECK_TIMEOUT_SECONDS` | you (optional) | How long `baton-item ready --wait` waits for PR checks (default 1800) |
 | `BATON_CHECK_POLL_SECONDS` | you (optional) | How often it polls them (default 30) |
+| `BATON_BOARD_REFRESH_SECONDS` | you (optional) | How often `baton board --watch` redraws (default 5) |
+| `BATON_BOARD_WAIT_SECONDS` | you (optional) | How long it waits for the session to be running (default 60) |
 
 The `BATON_MAX_*` and `BATON_THINK` values are read when you run
 `baton start`/`resume` and written into the conductor's prompt; to change one,
@@ -639,8 +656,8 @@ The `BATON_MAX_*` and `BATON_THINK` values are read when you run
 
 ## Tests
 
-Plain bash, no framework: `bash tests/<name>.sh` (`alias`, `conductor`, `feature`,
-`notify`, `omp`, `remove`, `status`, `update`, `worktree`). They stub `claude`, `omp`, `herdr`, `kata` and `gh`,
+Plain bash, no framework: `bash tests/<name>.sh` (`alias`, `board`, `conductor`,
+`feature`, `notify`, `omp`, `remove`, `status`, `update`, `worktree`). They stub `claude`, `omp`, `herdr`, `kata` and `gh`,
 and never launch real agents or touch GitHub.
 
 ## Limitations

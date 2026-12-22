@@ -52,6 +52,9 @@ Usage:
                                        session for the next goal.
   baton status [REF] [DIR]             List every session for DIR, running or stopped;
                                        with REF, show that session in full
+  baton board [--watch] [REF] [DIR]    Show where a session stands: stage, pull request, the
+                                       conductor's latest update and the backlog; --watch redraws
+                                       until the session stops
   baton resume [--alias NAME] [--backend claude|omp] [REF] [DIR]
                                        Reopen a stopped session's conductor (fresh conversation, same session)
   baton stop [REF] [DIR]               End a running session's conductor
@@ -73,7 +76,8 @@ switches a stopped session to the other one.
 Run from a herdr pane, the conductor opens in that pane; from anywhere else
 with herdr running, baton opens a herdr workspace for it. Teammates run
 inside the conductor's pane (arrow keys to pick one, Enter to view it and
-message it). Settings live in baton.conf (next to this script's parent dir, or
+message it). In herdr a board pane opens beside the conductor; elsewhere,
+run 'baton board --watch' in another terminal. Settings live in baton.conf (next to this script's parent dir, or
 $BATON_CONF), with per-project overrides in DIR/.baton/config.
 EOF
 }
@@ -648,15 +652,18 @@ herdr_available() {
 
 # instance_running <marker_dir> -> true while that session's conductor is
 # alive: its process, when it runs in the terminal baton started from, or
-# its herdr tab, when baton opened a herdr workspace for it.
+# its herdr pane, when baton opened a herdr workspace for it (its tab, for a
+# session started before the pane was recorded).
 instance_running() {
-  local pid tab
+  local pid tab pane
   pid="$(cat "$1/pid" 2>/dev/null || true)"
   if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && ps -p "$pid" -o command= 2>/dev/null | grep -q "$(session_backend "$1")"; then
     return 0
   fi
   tab="$(cat "$1/tab_id" 2>/dev/null || true)"
-  [ -n "$tab" ] && command -v herdr >/dev/null 2>&1 && herdr tab get "$tab" >/dev/null 2>&1
+  [ -n "$tab" ] && command -v herdr >/dev/null 2>&1 && herdr tab get "$tab" >/dev/null 2>&1 || return 1
+  pane="$(cat "$1/pane_id" 2>/dev/null || true)"
+  [ -z "$pane" ] || herdr pane get "$pane" >/dev/null 2>&1
 }
 
 # stop_conductor <marker_dir> -> ends a running session's conductor, by
@@ -692,12 +699,28 @@ sys.exit(0 if any(p.get("pid") == leader and os.path.basename(p.get("argv0", "")
 ' "$2"
 }
 
+shell_quote() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+# open_board <pane_id> <marker_dir> <dir> -> splits that herdr pane and runs the
+# session's board beside it. The session carries on when this fails.
+open_board() {
+  local pane_id="$1" marker_dir="$2" dir="$3" instance split_json board_pane
+  instance="$(basename "$marker_dir")"
+  split_json="$(herdr pane split "$pane_id" --direction right --ratio 0.68 --cwd "$dir" --no-focus 2>/dev/null)" &&
+    board_pane="$(json_get "$split_json" result.pane.pane_id)" &&
+    [ -n "$board_pane" ] &&
+    herdr pane run "$board_pane" "exec $(shell_quote "$BIN_DIR/baton") board --watch $instance $(shell_quote "$dir")" >/dev/null 2>&1 ||
+    echo "baton: couldn't open the board pane - run 'baton board --watch $instance $(shell_quote "$dir")' in another terminal" >&2
+}
+
 # launch_in_herdr <marker_dir> <work_dir> <name> -> opens a herdr workspace
 # for the session with the conductor in its one pane, then switches into
 # herdr. Teammates run inside the conductor's pane: Claude Code only gives
 # teammates panes of their own under tmux or iTerm2.
 launch_in_herdr() {
-  local marker_dir="$1" work_dir="$2" name="$3" flags=() var create_json workspace_id tab_id pane_id start_json attempt=0
+  local marker_dir="$1" work_dir="$2" name="$3" dir="$4" flags=() var create_json workspace_id tab_id pane_id start_json attempt=0
   local agent="conductor-$(basename "$marker_dir")" backend
   backend="$(session_backend "$marker_dir")"
   for var in "${CONDUCTOR_ENV[@]}"; do flags+=(--env "$var"); done
@@ -711,6 +734,7 @@ launch_in_herdr() {
   }
   echo "$workspace_id" >"$marker_dir/workspace_id"
   echo "$tab_id" >"$marker_dir/tab_id"
+  echo "$pane_id" >"$marker_dir/pane_id"
   echo 1 >"$marker_dir/owns_workspace"
   herdr pane rename "$pane_id" conductor >/dev/null 2>&1 || true
   # A fresh pane briefly isn't at its shell prompt yet, which `agent start`
@@ -728,10 +752,11 @@ launch_in_herdr() {
     fi
     echo "$start_json" >&2
     herdr workspace close "$workspace_id" >/dev/null 2>&1 || true
-    rm -f "$marker_dir/workspace_id" "$marker_dir/tab_id" "$marker_dir/owns_workspace"
+    rm -f "$marker_dir/workspace_id" "$marker_dir/tab_id" "$marker_dir/pane_id" "$marker_dir/owns_workspace"
     return 1
   done
   echo "baton: the conductor is running in herdr workspace '$name'"
+  open_board "$pane_id" "$marker_dir" "$dir"
   herdr tab focus "$tab_id" >/dev/null 2>&1 || true
   exec herdr
 }
@@ -770,14 +795,17 @@ launch_conductor() {
     CONDUCTOR_ENV=(CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 "PATH=$BIN_DIR:$PATH"
       "BATON_ROOT=$work_dir" "BATON_MARKER_DIR=$marker_dir" "CARGO_TARGET_DIR=$marker_dir/cargo-target" ${CLAUDE_CONFIG_DIR:+"CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR"} ${ALIAS_ENV[@]+"${ALIAS_ENV[@]}"})
   fi
-  rm -f "$marker_dir/pid" "$marker_dir/workspace_id" "$marker_dir/tab_id" "$marker_dir/owns_workspace"
+  rm -f "$marker_dir/pid" "$marker_dir/workspace_id" "$marker_dir/tab_id" "$marker_dir/pane_id" "$marker_dir/owns_workspace"
 
   if [ -z "${HERDR_ENV:-}" ] && herdr_available; then
-    launch_in_herdr "$marker_dir" "$work_dir" "$name"
+    launch_in_herdr "$marker_dir" "$work_dir" "$name" "$dir"
     return
   fi
   echo "$$" >"$marker_dir/pid"
   cd "$work_dir"
+  if [ -n "${HERDR_ENV:-}" ] && [ -n "${HERDR_PANE_ID:-}" ]; then
+    open_board "$HERDR_PANE_ID" "$marker_dir" "$dir"
+  fi
   if [ "$backend" = omp ]; then
     exec env "${CONDUCTOR_ENV[@]}" "$OMP_BIN" "${CONDUCTOR_ARGS[@]}"
   fi
@@ -1352,6 +1380,141 @@ cmd_status() {
   render_session_table "$DIR"
 }
 
+# board_stage <marker_dir> -> where the session is, read from the same files
+# as resume_message.
+board_stage() {
+  local marker_dir="$1"
+  if [ ! -f "$marker_dir/slug" ]; then
+    echo "waiting for a goal"
+  elif [ -f "$marker_dir/proposal" ]; then
+    echo "proposal phase"
+  elif [ "$(cat "$marker_dir/final/phase" 2>/dev/null)" = ready ]; then
+    echo "ready to merge"
+  elif [ -s "$marker_dir/final/approved_commit" ]; then
+    echo "approved, publishing"
+  elif [ "$(cat "$marker_dir/final/verdict" 2>/dev/null)" = PASS ]; then
+    echo "final review passed, waiting for your ok"
+  elif [ -f "$marker_dir/final/phase" ]; then
+    echo "final review"
+  else
+    echo "building"
+  fi
+}
+
+# board_update <marker_dir> -> the conductor's board.md and its age, without
+# the terminal control sequences it might carry.
+board_update() {
+  [ -f "$1/board.md" ] || {
+    echo "The conductor hasn't written an update yet."
+    return 0
+  }
+  python3 -c '
+import os, re, sys, time
+
+with open(sys.argv[1], "rb") as board:
+    text = board.read().decode("utf-8", "replace")
+seconds = max(0, time.time() - os.path.getmtime(sys.argv[1]))
+if seconds < 60:
+    age = "just now"
+elif seconds < 3600:
+    age = str(int(seconds // 60)) + "m ago"
+elif seconds < 86400:
+    age = str(int(seconds // 3600)) + "h ago"
+else:
+    age = str(int(seconds // 86400)) + "d ago"
+text = re.sub(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)?|[ -/]*[0-~])", "", text)
+text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", text)
+sys.stdout.buffer.write(("Updated " + age + "\n" + text.rstrip("\n") + "\n").encode("utf-8"))
+' "$1/board.md"
+}
+
+render_board() {
+  local dir="$1" marker_dir="$2" state backlog
+  state="$(session_state "$marker_dir")"
+  printf '%s  %s\n' "$(paint 1 "$(session_slug "$marker_dir")")" "$(paint "$(instance_state_sgr "$state")" "$state")"
+  printf 'Stage: %s\n' "$(board_stage "$marker_dir")"
+  [ ! -s "$marker_dir/pr_url" ] || printf 'Pull request: %s\n' "$(cat "$marker_dir/pr_url")"
+  echo
+  board_update "$marker_dir"
+  [ -f "$marker_dir/slug" ] || return 0
+  backlog="$(render_backlog "$dir" "$(session_slug "$marker_dir")" "$(basename "$marker_dir")")"
+  [ -z "$backlog" ] || printf '\nBacklog\n%s\n' "$backlog"
+}
+
+# board_screen <once|watch> -> writes the board on stdin to stdout in one write,
+# wrapped to the terminal. watch also crops it to the terminal and draws over
+# the previous frame.
+board_screen() {
+  python3 -c '
+import os, re, signal, sys, textwrap
+
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+watch = sys.argv[1] == "watch"
+lines = sys.stdin.buffer.read().decode("utf-8", "replace").rstrip("\n").split("\n")
+try:
+    columns, rows = os.get_terminal_size(sys.stdout.fileno())
+except OSError:
+    columns, rows = 0, 0
+
+if columns > 0:
+    wrapped = []
+    for line in lines:
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", line).expandtabs()
+        if len(plain) <= columns:
+            wrapped.append(line.expandtabs())
+            continue
+        indent = " " * min(len(plain) - len(plain.lstrip()), columns // 2)
+        wrapped += textwrap.wrap(plain, columns, subsequent_indent=indent, break_on_hyphens=False)
+    lines = wrapped
+
+if not watch:
+    screen = "\n".join(lines) + "\n"
+else:
+    if rows > 0:
+        lines = lines[:rows]
+    screen = "\033[H" + "\n".join("\033[K" + line for line in lines)
+    if rows <= 0 or len(lines) < rows:
+        screen += "\n\033[J"
+sys.stdout.buffer.write(screen.encode("utf-8"))
+' "$1"
+}
+
+cmd_board() {
+  local args=() watch=0
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+    --watch) watch=1 ;;
+    *) args+=("$1") ;;
+    esac
+    shift
+  done
+  parse_ref_dir_args "${args[@]+"${args[@]}"}"
+  local instance marker_dir
+  instance="$(resolve_instance "$DIR" "$REF")" || exit 1
+  marker_dir="$DIR/.baton/s/$instance"
+  if [ "$watch" = 0 ]; then
+    render_board "$DIR" "$marker_dir" | board_screen once
+    return
+  fi
+
+  local frame seen_running=0 started="$SECONDS"
+  if [ -t 1 ]; then
+    trap 'printf "\033[?25h"' EXIT
+    printf '\033[?25l'
+  fi
+  trap 'exit 0' INT TERM HUP
+  while :; do
+    frame="$(render_board "$DIR" "$marker_dir" 2>/dev/null)" || true
+    printf '%s\n' "$frame" | board_screen watch 2>/dev/null || true
+    if instance_running "$marker_dir"; then
+      seen_running=1
+    elif [ "$seen_running" = 1 ] || [ "$((SECONDS - started))" -ge "${BATON_BOARD_WAIT_SECONDS:-60}" ]; then
+      return 0
+    fi
+    sleep "${BATON_BOARD_REFRESH_SECONDS:-5}"
+  done
+}
+
 # cmd_cost [REF] [DIR] -> the session's token use per model, summed from
 # the Claude Code and omp transcripts of every session that ran in its
 # worktree (the conductor and its teammates alike), under any configured
@@ -1515,7 +1678,7 @@ start | resume)
   shift
   "cmd_$command" "$@"
   ;;
-stop | remove | status | cost | config)
+stop | remove | status | board | cost | config)
   command="$1"
   shift
   "cmd_$command" "$@"
