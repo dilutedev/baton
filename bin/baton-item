@@ -17,7 +17,11 @@
 #                                         have been rewritten since review (a restack or a
 #                                         folded fix), since the final review covers base..HEAD
 #   final-review PASS|CHANGES --commit SHA --report PATH [--summary TEXT]
-#                                         PASS needs the clean session tip; nothing has to be pushed
+#                                         PASS needs the clean session tip; nothing has to be pushed.
+#                                         When the proposal has a "## What done means" section, PASS
+#                                         also needs docs/goal/hand-test.md with "## Differences from
+#                                         production" and a "Commit:" or "Rechecked:" line for the
+#                                         tip, and a "## Done" section in the report
 #   approve                               record the owner's approval of the final-reviewed tip
 #   publish [--branch NAME] [--title T] [--body B]
 #                                         push the approved tip, create or reuse the draft PR;
@@ -322,7 +326,7 @@ check_recorded_pr() {
 }
 
 review_arguments() {
-  verdict_word="" commit="" report="" summary=""
+  verdict_word="" commit="" report="" summary="" report_file=""
   verdict_word="${1:-}"
   shift || true
   case "$verdict_word" in
@@ -340,7 +344,8 @@ review_arguments() {
   [ -n "$commit" ] && [ -n "$report" ] || fail "--commit and --report are required"
   report_exists "$report" || fail "report '$report' does not exist"
   if [ "$verdict_word" = PASS ]; then
-    local report_file="$report" rules_file=""
+    local rules_file=""
+    report_file="$report"
     [ -s "$global_rules" ] && rules_file="$global_rules"
     [ -s "$project_root/.baton/rules.md" ] && rules_file="$project_root/.baton/rules.md"
     [ -f "$report_file" ] || report_file="$project_root/$report"
@@ -472,8 +477,29 @@ cmd_final_start() {
   echo "finalization started at $(head_commit) for goal $(goal_ref)"
 }
 
+hand_test_covers() {
+  local hand_test="$1" tested_commit="$2" sha rest
+  while read -r sha rest || [ -n "$sha" ]; do
+    case "$sha" in
+    "" | *[!0-9a-fA-F]*) continue ;;
+    esac
+    [ "$(git_in rev-parse --verify --quiet "$sha^{commit}" || true)" != "$tested_commit" ] || return 0
+  done < <(sed -nE 's/^(Commit|Rechecked): *//p' "$hand_test")
+  return 1
+}
+
+require_done_evidence() {
+  local tested_commit="$1" report_path="$2" hand_test="$marker_dir/docs/goal/hand-test.md"
+  grep -q '^## What done means' "$marker_dir/docs/goal/solution-proposal.md" 2>/dev/null || return 0
+  [ -s "$hand_test" ] || fail "the hand-test is missing - the proposal says what done means, so run the product the way it ships and write $hand_test before recording a PASS"
+  grep -q '^## Differences from production' "$hand_test" || fail "the hand-test has no '## Differences from production' section"
+  hand_test_covers "$hand_test" "$tested_commit" ||
+    fail "the hand-test does not cover the reviewed commit ${tested_commit:0:12} - $hand_test needs a 'Commit: <sha>' line for it, or, if the code changed after the hand-test, a 'Rechecked: <sha>' line"
+  grep -q '^## Done' "$report_path" || fail "the report has no '## Done' section - the proposal says what done means"
+}
+
 cmd_final_review() {
-  local verdict_word commit report summary
+  local verdict_word commit report summary report_file
   [ -f "$final_dir/phase" ] || fail "finalization has not started - the conductor runs 'baton-item final-start'"
   review_arguments "$@"
   if [ "$verdict_word" = PASS ]; then
@@ -485,6 +511,7 @@ cmd_final_review() {
     grep -q '^## Asked and delivered' "$owner_guide" || fail "the owner's guide has no '## Asked and delivered' section"
     guide_words="$(wc -w <"$owner_guide")"
     [ "$guide_words" -le 600 ] || fail "the owner's guide is $guide_words words - the limit is 600; move detail to the final review report"
+    require_done_evidence "$commit" "$report_file"
   fi
   post_kata "$(goal_ref)" "final review: $verdict_word
 reviewed: $commit
@@ -589,5 +616,5 @@ final-start) cmd_final_start "$@" ;;
 final-review) cmd_final_review "$@" ;;
 approve) cmd_approve "$@" ;;
 ready) cmd_ready "$@" ;;
-*) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
+*) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
 esac

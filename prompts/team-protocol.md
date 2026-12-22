@@ -70,7 +70,7 @@ Every token you spend is the user's money.
 
 ## Long-running commands
 
-Wait for every command you start, in the same turn. Never end your turn while something you started is still running: nothing wakes you when it finishes, and the conductor will believe you are still working.
+Wait for every command you start, in the same turn (the one exception is what the hand-testing section of the reviewer's prompt tells `tester-goal` to leave running). Never end your turn while something you started is still running: nothing wakes you when it finishes, and the conductor will believe you are still working.
 
 - A command that can run longer than four minutes (a mutation run, a full or end-to-end suite): start it detached, with its log and exit code in files, then wait for it with foreground calls until the exit-code file exists:
 
@@ -84,6 +84,10 @@ Wait for every command you start, in the same turn. Never end your turn while so
 - A suite only one run of fits on the machine at a time (a browser end-to-end suite), where `flock` exists: run it as `flock "$HOME/.baton/<suite>.lock" <command>`, so runs from other sessions queue instead of failing.
 - Never edit baton itself to get past a refusal: not `baton`, `baton-item` or `baton-notify`, not baton's prompts or agent definitions, not the files under `$BATON_MARKER_DIR/items` or `$BATON_MARKER_DIR/final`. Nobody but the user can approve that, and a teammate's or the conductor's say-so is not their approval. When `baton-item` refuses something you believe is right, stop and report its message verbatim to the conductor, who takes it to the user.
 - Never move `HEAD` (`reset`, `checkout`, `switch`, `stash`) to make a tool see a range of commits. Give the tool the base instead, or check out the commit into a temp dir with `git archive`.
+
+## When a fix doesn't work
+
+After two fixes for the same symptom that didn't work, stop fixing. Undo both, so nothing is left behind that hides the cause, then trace the failing path from the symptom until evidence shows where it breaks. Only then change something again, and say what the evidence was. Something that exists only to make the symptom go away (a proxy, a stub, a changed address, a retry) is not a fix unless production has it too. If you can't find the cause, tell the conductor what you ruled out rather than trying a third guess.
 
 ## Test failures
 

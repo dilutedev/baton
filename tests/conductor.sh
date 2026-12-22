@@ -250,5 +250,21 @@ grep -qx "keep commits small" "$global_rules_prompt"
 [ "$(grep -c '^### For this project' "$global_rules_prompt")" = 0 ]
 rm "$BATON_RULES"
 
+lessons_repo="$session_rules_repo"
+latest_prompt() { echo "$(ls -dt "$lessons_repo"/.baton/s/*/ | head -n 1)conductor.prompt.md"; }
+grep -qxF -- "- Lessons file: \`$lessons_repo/.baton/lessons.md\`" "$(latest_prompt)"
+! grep -q "Lessons from earlier sessions" "$(latest_prompt)" || exit 1
+: >"$lessons_repo/.baton/lessons.md"
+"$baton" start --base main "$lessons_repo" >/dev/null 2>&1
+grep -qxF -- "- Lessons file: \`$lessons_repo/.baton/lessons.md\`" "$(latest_prompt)"
+! grep -q "Lessons from earlier sessions" "$(latest_prompt)" || exit 1
+printf -- '- run the built binary, not the sources\n' >"$lessons_repo/.baton/lessons.md"
+"$baton" start --base main "$lessons_repo" >/dev/null 2>&1
+lessons_prompt="$(latest_prompt)"
+grep -qx "## Lessons from earlier sessions" "$lessons_prompt"
+grep -qF "From \`$lessons_repo/.baton/lessons.md\`" "$lessons_prompt"
+grep -qx -- "- run the built binary, not the sources" "$lessons_prompt"
+[ "$(grep -n '^## Session rules from the owner' "$lessons_prompt" | cut -d: -f1)" -lt "$(grep -n '^## Lessons from earlier sessions' "$lessons_prompt" | cut -d: -f1)" ]
+
 printf 'conductor checks passed\n'
 
