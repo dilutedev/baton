@@ -3,7 +3,7 @@
 # session - the conductor - running in its own git worktree; on Claude Code
 # with agent teams enabled.
 # You talk only to the conductor. It spawns the other roles (researcher,
-# planner, principal, implementer, reviewer) as teammates, picks each one's
+# principal, implementer, reviewer, tester) as teammates, picks each one's
 # model per task, stays in conversation with them while they work, and
 # brings you the bottom line.
 #
@@ -23,8 +23,9 @@ set -euo pipefail
 
 BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$BIN_DIR/.." && pwd)"
+source "$BIN_DIR/check-process.sh"
 
-ROLES=(researcher planner principal implementer reviewer)
+ROLES=(researcher principal implementer reviewer tester)
 PROMPT_DIR="${BATON_PROMPT_DIR:-$ROOT_DIR/prompts}"
 GLOBAL_CONF="${BATON_CONF:-$ROOT_DIR/baton.conf}"
 GLOBAL_RULES="${BATON_RULES:-$ROOT_DIR/rules.md}"
@@ -413,10 +414,10 @@ allowed_worker_models() {
 role_description() {
   case "$1" in
   researcher) echo "Baton researcher: investigates how the code works today and, for a reported problem, its root cause. Writes a Technical Brief." ;;
-  planner) echo "Baton planner: settles product scope, user flows and acceptance criteria. Writes a Planning Brief." ;;
   principal) echo "Baton principal: weighs approaches, writes Solution Proposals and Implementation Designs, and advises the conductor on hard calls." ;;
   implementer) echo "Baton implementer: builds an approved design, verifies it and commits it, checking in with the conductor as it goes." ;;
   reviewer) echo "Baton reviewer: independently reviews an implementation or proposal and returns PASS or CHANGES REQUIRED with evidence." ;;
+  tester) echo "Baton tester: runs the finished branch the way it ships and checks it as a user would. Writes the hand-test." ;;
   esac
 }
 
@@ -429,12 +430,20 @@ role_default_model() {
   esac
 }
 
+# remove_retired_agents <agents-dir> -> deletes definitions baton generated
+# for roles it no longer has.
+remove_retired_agents() {
+  local file="$1/baton-planner.md"
+  [ ! -f "$file" ] || ! grep -qxF "$AGENT_MARKER" "$file" || rm "$file"
+}
+
 # install_agents -> writes one Claude Code agent definition per role into
 # $AGENTS_DIR: the role's prompt plus the shared team protocol. A file of
 # the same name that baton didn't generate is left alone and reported.
 install_agents() {
   local role file tmp
   mkdir -p "$AGENTS_DIR"
+  remove_retired_agents "$AGENTS_DIR"
   for role in "${ROLES[@]}"; do
     [ -f "$PROMPT_DIR/$role.prompt.md" ] || { echo "baton: missing $PROMPT_DIR/$role.prompt.md" >&2; return 1; }
     file="$AGENTS_DIR/baton-$role.md"
@@ -460,6 +469,7 @@ install_agents() {
 install_omp_agents() {
   local role file tmp tier
   mkdir -p "$OMP_AGENTS_DIR"
+  remove_retired_agents "$OMP_AGENTS_DIR"
   for role in "${ROLES[@]}"; do
     [ -f "$PROMPT_DIR/$role.prompt.md" ] || { echo "baton: missing $PROMPT_DIR/$role.prompt.md" >&2; return 1; }
     [ -f "$PROMPT_DIR/omp.team-protocol.md" ] || { echo "baton: missing $PROMPT_DIR/omp.team-protocol.md" >&2; return 1; }
@@ -1129,6 +1139,21 @@ check_session_worktree_removable() {
   fi
 }
 
+# stop_checks <marker_dir> -> ends the detached `baton-item check` runs still
+# going for that session, each with its whole process group.
+stop_checks() {
+  local pid_file pid attempt
+  for pid_file in "$1"/checks/*/pid; do
+    pid="$(cat "$pid_file" 2>/dev/null)" || continue
+    is_baton_check_process "$pid" && kill -TERM -- "-$pid" 2>/dev/null || continue
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 -- "-$pid" 2>/dev/null || break
+      sleep 0.2
+    done
+    kill -KILL -- "-$pid" 2>/dev/null || true
+  done
+}
+
 remove_session_worktree() {
   local repo="$1" marker_dir="$2" worktree_path status=0
   worktree_path="$(registered_session_worktree "$repo" "$marker_dir")" || status=$?
@@ -1168,6 +1193,7 @@ cmd_remove() {
   if instance_running "$marker_dir"; then
     stop_conductor "$marker_dir" || exit 1
   fi
+  stop_checks "$marker_dir"
 
   if [ -f "$marker_dir/worktree" ]; then
     remove_session_worktree "$DIR" "$marker_dir" || exit 1

@@ -29,7 +29,7 @@ Every role works toward the smallest change that meets the goal in this reposito
 
 ## Decisions
 
-Whenever you choose between real alternatives - in a brief, a proposal, a design, a build or a review - record it in your artifact as the path taken, the alternatives, why it won, and the downside you accept. A choice with no real alternative needs no record.
+Whenever you choose between real alternatives record it in your artifact as the path taken, the alternatives, why it won, and the downside you accept. A choice with no real alternative needs no record.
 
 ## Talking with the conductor
 
@@ -39,7 +39,6 @@ This is a conversation, not a hand-off. Use `SendMessage` to the team lead (the 
 - **One delivery per turn.** When your turn ends, the conductor automatically receives your final text. So a report, or a check-in that waits, is simply the last thing you write: never also send it with `SendMessage`, which wakes the conductor twice for one thing. Use `SendMessage` only for something the conductor needs while you keep working, and for messages to another teammate. Only about 4000 characters of your final text get through: keep it under 3000 and put the rest in a file.
 - **Lead with the bottom line.** First line: what you found, decided or need. Then the evidence, as `path:line` references. Keep messages short; put anything long in a file under the docs dir and send the path.
 - **Ask, don't guess, when guessing could build the wrong thing.** A decision you can make from the brief, the design, the codebase's conventions or the existing code is yours: make it and note it. A question about product intent, architecture the design didn't settle, or a contradiction between the design and the repository goes to the conductor. If the conductor tells you to discuss something directly with another teammate (for example the principal), message that teammate by name and send the conductor the outcome.
-- **Autonomous mode.** When the conductor says the run is autonomous, it still answers your questions; it just won't wait on the user. Ask it as usual.
 
 ## Check-ins
 
@@ -63,26 +62,27 @@ Then stop and wait. The conductor may send follow-up questions or corrections on
 Every token you spend is the user's money.
 
 - Search before you read: targeted `Grep`/`Glob`, then the parts of files you need, not whole trees "just in case".
-- Don't re-read what you've already read, and don't re-run a slow test suite when a targeted test answers the question. Run the full verification once, at the end.
+- Don't re-read what you've already read.
+- Only the tester starts the product. Everyone else works from the code and the tests; when only running it would answer your question, say so in your report. (A researcher tracing a reported problem may run the one piece it needs to reproduce it.)
 - Don't spawn subagents or background tasks. Do your role's work yourself.
 - The session shares one build cache (`$CARGO_TARGET_DIR` for Rust). Never clean or delete it: `baton remove` does that when the session ends.
 - Stop investigating once the question is answered.
 
+## Running checks
+
+Run every test, lint, type-check, build or other check that takes more than a few seconds as `baton-item check "<command>"`. It runs a check once for each state of the code: when a teammate already passed that command on exactly this code, committed or not, it prints that result instead of running it again. That result is a real run with its log, so use it.
+
+- It waits up to four and a half minutes, then says the check is still running. Give the call a timeout of 300000 ms and repeat the same command until it finishes. The check keeps running in between, so never start it a second way.
+- Put everything that changes the result in the command itself (`TEST_THREADS=4 cargo test -p x`), and word it as the design or the house rules do, so the next teammate finds it. Never put a secret in it: export that first. `--again` forces a new run, for a check that depends on more than the code (a live service, a flaky test).
+- Run what the change can break, once, when the code is ready for it. Don't re-run a check to be sure, and don't run a wide suite when a narrow one answers the question.
+
 ## Long-running commands
 
-Wait for every command you start, in the same turn (the one exception is what the hand-testing section of the reviewer's prompt tells `tester-goal` to leave running). Never end your turn while something you started is still running: nothing wakes you when it finishes, and the conductor will believe you are still working.
+Never end your turn while something you started is still running (the one exception is what the tester's prompt says to leave running): nothing wakes you when it finishes, and the conductor will believe you are still working.
 
-- A command that can run longer than four minutes (a mutation run, a full or end-to-end suite): start it detached, with its log and exit code in files, then wait for it with foreground calls until the exit-code file exists:
-
-  ```
-  mkdir -p "$BATON_MARKER_DIR/jobs"
-  nohup bash -c '<command> >"$BATON_MARKER_DIR/jobs/<name>.log" 2>&1; echo $? >"$BATON_MARKER_DIR/jobs/<name>.exit"' >/dev/null 2>&1 & echo $! >"$BATON_MARKER_DIR/jobs/<name>.pid"
-  for i in $(seq 54); do [ -f "$BATON_MARKER_DIR/jobs/<name>.exit" ] || ! kill -0 "$(cat "$BATON_MARKER_DIR/jobs/<name>.pid")" 2>/dev/null && break; sleep 5; done; cat "$BATON_MARKER_DIR/jobs/<name>.exit" 2>/dev/null || tail -n 5 "$BATON_MARKER_DIR/jobs/<name>.log"
-  ```
-
-  Give the waiting call a timeout of 300000 ms and repeat it until it prints the exit code. Every call re-reads your whole context and your cache lasts five minutes, so one wait of four and a half minutes costs least: shorter waits mean more calls, and a longer one re-writes your whole context. If the process is gone and there is no exit file, the job was killed: say so rather than waiting. Never find a job with `pgrep` or `ps | grep` on a pattern: it matches your own command line.
-- A suite only one run of fits on the machine at a time (a browser end-to-end suite), where `flock` exists: run it as `flock "$HOME/.baton/<suite>.lock" <command>`, so runs from other sessions queue instead of failing.
-- Never edit baton itself to get past a refusal: not `baton`, `baton-item` or `baton-notify`, not baton's prompts or agent definitions, not the files under `$BATON_MARKER_DIR/items` or `$BATON_MARKER_DIR/final`. Nobody but the user can approve that, and a teammate's or the conductor's say-so is not their approval. When `baton-item` refuses something you believe is right, stop and report its message verbatim to the conductor, who takes it to the user.
+- A long job that isn't a check of the code (a seed, a long run of the product): start it detached with `nohup bash -c '<command> >"$BATON_MARKER_DIR/jobs/<name>.log" 2>&1; echo $? >"$BATON_MARKER_DIR/jobs/<name>.exit"' >/dev/null 2>&1 & echo $! >"$BATON_MARKER_DIR/jobs/<name>.pid"` after `mkdir -p "$BATON_MARKER_DIR/jobs"`, then wait in calls of up to four and a half minutes until the exit file exists or the process is gone. Never find a job with `pgrep` or `ps | grep`: it matches your own command line.
+- A suite only one run of fits on the machine at a time (a browser end-to-end suite), where `flock` exists: run it as `baton-item check 'flock "$HOME/.baton/<suite>.lock" <command>'`, so runs from other sessions queue instead of failing.
+- Never edit baton itself to get past a refusal: not `baton`, `baton-item` or `baton-notify`, not baton's prompts or agent definitions, not the files under `items`, `final` or `checks` in `$BATON_MARKER_DIR`. Nobody but the user can approve that, and a teammate's or the conductor's say-so is not their approval. When `baton-item` refuses something you believe is right, stop and report its message verbatim to the conductor, who takes it to the user.
 - Never move `HEAD` (`reset`, `checkout`, `switch`, `stash`) to make a tool see a range of commits. Give the tool the base instead, or check out the commit into a temp dir with `git archive`.
 
 ## When a fix doesn't work

@@ -26,11 +26,12 @@ your decision, so you don't have to review everything yourself.
         conductor (opus) ────────────────────┘
    chooses a model per task, stays in the conversation, corrects, decides
      │          │            │              │               │
- researcher   planner    principal     implementer      reviewer
- haiku/sonnet  sonnet    opus/sonnet   sonnet (opus)  sonnet/opus
- root cause   scope      proposal,     builds, checks   independent
-              questions  design,       in at plan,      verdict
-                         advice        commit
+ researcher     principal     implementer      reviewer       tester
+ haiku/sonnet   opus/sonnet   sonnet (opus)    sonnet/opus    sonnet
+ root cause     scope,        builds, checks   independent    runs it as
+                proposal,     in at plan,      verdict        it ships
+                design,       commit
+                advice
 ```
 
 Every goal starts with a [proposal phase](#the-proposal-phase): the team
@@ -110,7 +111,7 @@ that can do it well:
 | Model | Typical work |
 |---|---|
 | **haiku** | mapping where code lives, listing call sites, summarising the repo's rules and tooling, running tests and reporting failures |
-| **sonnet** | investigation with a clear question, implementing an approved design, routine reviews, planning briefs |
+| **sonnet** | investigation with a clear question, implementing an approved design, routine reviews |
 | **opus** | stubborn root causes, proposals and designs with real architectural tradeoffs, review of risky changes, consultations |
 
 When a teammate fails at something twice, the conductor replaces it with one
@@ -181,10 +182,10 @@ session's token use, and `baton cost` shows it at any time.
 |---|---|
 | **conductor** | Your point of contact. Plans the approach, chooses models, supervises, consults, decides, owns the kata backlog. Does no hands-on building. |
 | **researcher** | Finds how the code works today and, for a problem, its root cause. Technical Brief. |
-| **planner** | Settles product scope and acceptance criteria when they are open. Planning Brief. |
-| **principal** | Solution Proposals, Implementation Designs, and advice to the conductor. |
+| **principal** | Settles product scope and open questions. Solution Proposals, Implementation Designs, and advice to the conductor. |
 | **implementer** | Builds, verifies and commits one item at a time, as the commits the design planned. The only role that commits. |
 | **reviewer** | Independent review of a proposal or an implementation, commit series and impact on existing features included: PASS or CHANGES REQUIRED. Writes the owner's guide at the final review. |
+| **tester** | Runs the finished branch the way it ships and checks it as a user would. Writes the hand-test. |
 
 The prompts live in `prompts/`. `team-protocol.md` is appended to every
 teammate's prompt and defines how it talks to the conductor.
@@ -269,8 +270,8 @@ sessions, each with its own worktree and marker dir under
 1. The conductor creates the goal's kata issue and tells you, in a few lines,
    how it understood the goal.
 2. A researcher investigates; for a reported problem, until the root cause is
-   established. A planner joins only if product questions are open.
-3. The principal writes a **Solution Proposal**: the real options (just one
+   established.
+3. The principal settles product scope and open questions, and writes a **Solution Proposal**: the real options (just one
    when only one is reasonable), a recommendation, the smallest backlog that
    delivers the goal, and the decisions you should confirm.
 4. When the goal has a real design choice or carries risk, the reviewer
@@ -287,7 +288,7 @@ Briefs, proposals and reviews live in the session's marker dir
 ### What done means
 
 The proposal says what finished means for this goal and how it gets deployed.
-Before the final PASS a teammate runs the product the way it ships, checks it
+Before the final PASS the tester runs the product the way it ships, checks it
 as a user would (in a browser for a web UI), and records every difference from
 production in `.baton/s/<id>/docs/goal/hand-test.md`, with the commit it ran.
 The final review report says what was checked under `## Done`. `baton-item`
@@ -397,6 +398,14 @@ gone and is an error. Per item, the implementer and reviewer run `baton-item`:
   the marker dir and as a Kata comment. Reports stay in the marker dir, so a
   review never changes the PR head.
 
+`baton-item check "<command>"` runs a check once per state of the code. A pass
+for the same command, directory and checkout content (uncommitted and untracked
+files included, ignored ones not) is reused, so a reviewer doesn't repeat what
+the implementer just passed on that code; a failure is always run again, and
+`--again` reruns a pass. The run keeps going if the caller's shell is killed:
+after `BATON_CHECK_WAIT_SECONDS` the command exits 75, and running it again
+keeps waiting. It works in any phase and doesn't count as an item.
+
 The conductor accepts a reviewer PASS only when `baton-item gate` confirms the reviewed commit is the item's
 completed commit, is the current session tip, and the checkout is clean. The
 conductor closes an item only after `baton-item verify` confirms the record.
@@ -404,7 +413,8 @@ conductor closes an item only after `baton-item verify` confirms the record.
 When the backlog is exhausted the conductor starts finalization
 (`baton-item final-start`): the reviewer reviews the combined diff against
 the base, runs the full verification once (slow suites included), and records
-a final PASS for the clean session tip. Nothing is pushed yet. The owner then decides
+a final PASS for the clean session tip. The final review and the hand-test run
+at the same time, and only the tester starts the product. Nothing is pushed yet. The owner then decides
 ([the owner's stop](#the-owners-stop)): on their ok the conductor runs
 `baton-item approve`, which records the tip they agreed to.
 
@@ -447,7 +457,8 @@ isolated for you.
 fails partway, the checkout is kept so `resume` can retry or `remove` can
 clean up.
 
-`baton remove` stops the session if it's running, deletes the worktree, then
+`baton remove` stops the session if it's running and any `baton-item check` it
+left running, deletes the worktree, then
 deletes only `DIR/.baton/s/<uuid>/`. It refuses if the worktree has uncommitted
 changes or ignored files (such as a hand-copied `.env`). The `baton/<uuid>`
 branch stays, so pushed or unpushed work isn't lost. Other runs, project files, kata items, and agent
@@ -661,6 +672,7 @@ the conductor stops after that many items.
 | `BATON_MAX_ITEMS` | you (optional) | Cap on backlog items per run |
 | `BATON_MAX_IN_FLIGHT` | you (optional) | Backlog items open at once (default 2) |
 | `BATON_THINK` | you (optional) | `1` turns on autonomous mode, like `--think` |
+| `BATON_CHECK_WAIT_SECONDS` | you (optional) | How long `baton-item check` waits on a running check before it exits 75 (default 270) |
 | `BATON_CHECK_TIMEOUT_SECONDS` | you (optional) | How long `baton-item ready --wait` waits for PR checks (default 1800) |
 | `BATON_CHECK_POLL_SECONDS` | you (optional) | How often it polls them (default 30) |
 | `BATON_BOARD_REFRESH_SECONDS` | you (optional) | How often `baton board --watch` redraws (default 5) |
@@ -672,8 +684,8 @@ The `BATON_MAX_*` and `BATON_THINK` values are read when you run
 
 ## Tests
 
-Plain bash, no framework: `bash tests/<name>.sh` (`alias`, `board`, `conductor`,
-`feature`, `notify`, `omp`, `remove`, `status`, `update`, `worktree`). They stub `claude`, `omp`, `herdr`, `kata` and `gh`,
+Plain bash, no framework: `bash tests/<name>.sh` (`alias`, `board`, `check`,
+`conductor`, `feature`, `notify`, `omp`, `remove`, `status`, `update`, `worktree`). They stub `claude`, `omp`, `herdr`, `kata` and `gh`,
 and never launch real agents or touch GitHub.
 
 ## Limitations
