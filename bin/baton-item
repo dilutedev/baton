@@ -13,6 +13,11 @@
 #   verify <item>                         succeed only for a recorded PASS on the completed commit
 #   gate <item>                           the check the conductor runs before it accepts a reviewer PASS
 #   status                                items, approval, publication and finalization state
+#   check [--again] "<command>"           run a check once per state of the code: a recorded pass for
+#                                         the same command, directory and checkout content is reused,
+#                                         a failure never is. The run survives the caller; after
+#                                         BATON_CHECK_WAIT_SECONDS (270) it exits 75 - run the same
+#                                         command again to keep waiting. --again reruns a pass
 #   final-start                           begin whole-goal finalization; items' commits may
 #                                         have been rewritten since review (a restack or a
 #                                         folded fix), since the final review covers base..HEAD
@@ -30,6 +35,8 @@
 #
 # complete and publish refuse when history already pushed was rewritten.
 set -euo pipefail
+
+source "$(dirname "${BASH_SOURCE[0]}")/check-process.sh"
 
 fail() {
   echo "baton-item: $*" >&2
@@ -466,6 +473,124 @@ cmd_status() {
   fi
 }
 
+checkout_tree() {
+  local index scratch_dir tree status=0
+  index="$(git_in rev-parse --path-format=absolute --git-path index)" || return 1
+  scratch_dir="$(mktemp -d)" || return 1
+  # cp -p keeps the index mtime, which git relies on to notice same-size edits.
+  { [ ! -f "$index" ] || cp -p "$index" "$scratch_dir/index"; } &&
+    GIT_INDEX_FILE="$scratch_dir/index" git_in add -A >/dev/null 2>&1 &&
+    tree="$(GIT_INDEX_FILE="$scratch_dir/index" git_in write-tree)" || status=1
+  rm -rf -- "$scratch_dir"
+  [ "$status" = 0 ] && echo "$tree"
+}
+
+check_value() { cat "$1/$2" 2>/dev/null || true; }
+
+check_alive() {
+  local pid
+  pid="$(check_value "$1" pid)"
+  [ -n "$pid" ] && is_baton_check_process "$pid"
+}
+
+lock_check() {
+  local holder
+  until ln -s "$$" "$1/lock" 2>/dev/null; do
+    holder="$(readlink "$1/lock" || true)"
+    if [ -n "$holder" ] && ! is_baton_check_process "$holder"; then
+      rm -f "$1/lock"
+    else
+      sleep 0.1
+    fi
+  done
+}
+
+run_check() {
+  local check_dir="$1" command="$2" tree="$3" command_status=0 started_seconds
+  trap '' HUP
+  started_seconds="$(date +%s)"
+  bash -c "$command" </dev/null >"$check_dir/log" 2>&1 || command_status=$?
+  [ "$(checkout_tree)" = "$tree" ] || : >"$check_dir/changed"
+  record "$check_dir" seconds "$(($(date +%s) - started_seconds))"
+  record "$check_dir" exit.partial "$command_status"
+  mv "$check_dir/exit.partial" "$check_dir/exit"
+}
+
+start_check() {
+  local check_dir="$1" command="$2" tree="$3"
+  rm -f "$check_dir/exit" "$check_dir/changed" "$check_dir/seconds" "$check_dir/pid"
+  record "$check_dir" command "$command"
+  record "$check_dir" started "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  : >"$check_dir/log"
+  # Job control gives the run its own process group, so killing the caller's group spares it.
+  set -m
+  run_check "$check_dir" "$command" "$tree" </dev/null >/dev/null 2>&1 &
+  set +m
+  record "$check_dir" pid "$!"
+}
+
+cmd_check() {
+  local again=0
+  if [ "${1:-}" = --again ]; then
+    again=1
+    shift
+  fi
+  [ "$#" = 1 ] && [ -n "$1" ] || fail "usage: baton-item check [--again] \"<command>\""
+  local command="$1" root current tree key check_dir
+  root="$(cd "$worktree" && pwd -P)"
+  current="$(pwd -P)"
+  case "$current/" in
+  "$root"/*) ;;
+  *) fail "run check from inside the session checkout $worktree" ;;
+  esac
+  tree="$(checkout_tree)" || fail "could not read the checkout's content"
+  key="$(printf '%s\0%s\0%s' "$command" "${current#"$root"}" "$tree" | git hash-object --stdin)"
+  check_dir="$marker_dir/checks/$key"
+  mkdir -p "$check_dir"
+
+  local restarted=0 deadline
+  deadline=$(($(date +%s) + ${BATON_CHECK_WAIT_SECONDS:-270}))
+  while true; do
+    lock_check "$check_dir"
+    if [ ! -f "$check_dir/exit" ] && check_alive "$check_dir"; then
+      echo "this check is already running since $(check_value "$check_dir" started) - waiting for it"
+    elif [ "$again" = 0 ] && [ "$(check_value "$check_dir" exit)" = 0 ] && [ ! -f "$check_dir/changed" ]; then
+      rm -f "$check_dir/lock"
+      echo "check already passed on this code: ran $(check_value "$check_dir" started), took $(check_value "$check_dir" seconds)s, log $check_dir/log"
+      tail -n 5 "$check_dir/log"
+      return 0
+    else
+      if [ ! -f "$check_dir/exit" ] && [ -n "$(check_value "$check_dir" pid)" ]; then
+        echo "the previous run of this check was killed before it finished - starting it again"
+      fi
+      start_check "$check_dir" "$command" "$tree"
+    fi
+    rm -f "$check_dir/lock"
+    again=0
+
+    while [ ! -f "$check_dir/exit" ] && check_alive "$check_dir" && [ "$(date +%s)" -lt "$deadline" ]; do
+      sleep 0.2
+    done
+    [ ! -f "$check_dir/exit" ] || break
+    if check_alive "$check_dir"; then
+      tail -n 5 "$check_dir/log"
+      echo "still running (log $check_dir/log) - run the same command again to keep waiting"
+      exit 75
+    fi
+    [ ! -f "$check_dir/exit" ] || break
+    [ "$restarted" = 0 ] || fail "the check was killed again before it finished (log $check_dir/log)"
+    restarted=1
+  done
+
+  local command_status
+  command_status="$(check_value "$check_dir" exit)"
+  tail -n 40 "$check_dir/log"
+  echo "check exited $command_status after $(check_value "$check_dir" seconds)s, log $check_dir/log"
+  [ ! -f "$check_dir/changed" ] ||
+    echo "the code changed during the run (files the check writes count unless git ignores them) - this result will not be reused"
+  exit "$command_status"
+}
+
 cmd_final_start() {
   require_session_branch
   require_clean
@@ -612,9 +737,10 @@ review) cmd_review "$@" ;;
 verify) cmd_verify "$@" ;;
 gate) cmd_gate "$@" ;;
 status) cmd_status "$@" ;;
+check) cmd_check "$@" ;;
 final-start) cmd_final_start "$@" ;;
 final-review) cmd_final_review "$@" ;;
 approve) cmd_approve "$@" ;;
 ready) cmd_ready "$@" ;;
-*) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
+*) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
 esac
