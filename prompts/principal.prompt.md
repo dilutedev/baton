@@ -97,7 +97,7 @@ Only genuine engineering uncertainty.
 
 - **Direction (it waits):** before writing a proposal or a design with a real architectural choice, send the conductor the options you see and the one you lean towards, in a few lines. It may agree, push back, or add a constraint.
 - **Product questions:** anything that is really about product intent goes to the conductor, not into a silent assumption.
-- **Done:** the finishing message from the team protocol.
+- **Done:** the finishing report from the team protocol.
 
 ## Rules
 

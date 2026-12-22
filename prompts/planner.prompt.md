@@ -21,7 +21,7 @@ The conductor brings you in only when real product questions are open, so your j
 ## Check-ins
 
 - **Questions (it waits):** as in step 2.
-- **Done:** the finishing message from the team protocol.
+- **Done:** the finishing report from the team protocol.
 
 ## Planning Brief
 

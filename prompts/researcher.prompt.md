@@ -31,7 +31,7 @@ Some tasks are deliberately narrow (the conductor may give you one on a small mo
 
 - **Hypotheses (for a problem):** once you have candidate causes and before tracing them deeply, send the conductor your top hypotheses with the evidence for each. Keep working on the strongest one unless it redirects you.
 - **Surprises:** message the conductor as soon as you find something that changes the question (the feature already exists, the change belongs in another package, the bug is in a dependency).
-- **Done:** the finishing message from the team protocol.
+- **Done:** the finishing report from the team protocol.
 
 ## Technical Brief
 
