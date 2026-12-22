@@ -585,6 +585,7 @@ rule_files() {
 # <marker_dir>/conductor.prompt.md and prints that path.
 write_conductor_prompt() {
   local dir="$1" marker_dir="$2" work_dir="$3" file="$2/conductor.prompt.md" models think=no backend model cost_line rules publication
+  local lessons_file="$1/.baton/lessons.md"
   models="$(allowed_worker_models "$dir")" || return 1
   if [ -s "$marker_dir/pr_repo" ]; then
     publication="GitHub \`$(cat "$marker_dir/pr_repo")\` - one draft pull request into \`$(cat "$marker_dir/base_branch")\`"
@@ -616,6 +617,7 @@ write_conductor_prompt() {
 - Commit and review bookkeeping: \`$BIN_DIR/baton-item\` (on PATH as \`baton-item\`)
 - Desktop notification: \`$BIN_DIR/baton-notify "<text>"\`
 - Token report: $cost_line
+- Lessons file: \`$lessons_file\`
 - Repository rule files (binding on every teammate - pass this list in every brief):
 $rules
 - Models you may give teammates, cheapest first: \`$models\`
@@ -638,6 +640,10 @@ EOF
         printf '\n### For this project\n\nFrom `%s`.\n\n' "$dir/.baton/rules.md"
         cat "$dir/.baton/rules.md"
       fi
+    fi
+    if [ -s "$lessons_file" ]; then
+      printf '\n## Lessons from earlier sessions\n\nFrom `%s`: what the owner corrected or the team learned the hard way in this project. Apply them, and quote the ones a task touches in its brief. Where they conflict with the owner'\''s session rules, the session rules win.\n\n' "$lessons_file"
+      cat "$lessons_file"
     fi
     [ "$backend" != omp ] || { printf '\n---\n\n'; cat "$PROMPT_DIR/omp.conductor.md"; }
   } >"$file"

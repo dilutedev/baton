@@ -156,6 +156,10 @@ teammates' briefs, and every review report must have a `## Session rules`
 section or `baton-item` refuses its PASS. For example, a rule requiring the
 persona-review skill in every review.
 
+`.baton/lessons.md` in the project holds what earlier sessions learned. Baton's
+sessions write it, one line per lesson, and every later session in the project
+reads it. You can edit or delete lines. `rules.md` stays yours alone.
+
 Rules for every project go in `rules.md` in baton's own directory, next to
 `baton.conf` (git-ignored like it; `BATON_RULES` points elsewhere). Both files
 apply when both exist, and a project rule wins where the two conflict.
@@ -280,6 +284,15 @@ starts delivering. Until then `baton-item start` refuses to begin any build.
 Briefs, proposals and reviews live in the session's marker dir
 (`.baton/s/<id>/docs/`) and are never committed.
 
+### What done means
+
+The proposal says what finished means for this goal and how it gets deployed.
+Before the final PASS a teammate runs the product the way it ships, checks it
+as a user would (in a browser for a web UI), and records every difference from
+production in `.baton/s/<id>/docs/goal/hand-test.md`, with the commit it ran.
+The final review report says what was checked under `## Done`. `baton-item`
+refuses the PASS without both. A goal with nothing to run says so there.
+
 ### The owner's stop
 
 When the backlog is done and the final reviewer has passed the whole branch
@@ -303,7 +316,10 @@ The list of things you asked for comes from the proposal, which opens with
 anything you ask for later. A request that is missing or half built without
 your agreement fails the final review. Commits, verification, impact, decisions
 and size are in the final review report, `docs/goal/final-review.md`.
-`baton-item` refuses a final PASS without a guide in this shape.
+`baton-item` refuses a final PASS without a guide in this shape. When the
+proposal has a `## What done means` section, it also refuses one without a
+hand-test that has `## Differences from production` and a `Commit:` or
+`Rechecked:` line for the reviewed commit, or without `## Done` in the report.
 
 Your reply decides what happens next:
 

@@ -161,7 +161,40 @@ local_item review l1 PASS --commit "$local_commit" --report "$local_marker/repor
 local_item final-start >/dev/null
 mkdir -p "$local_marker/docs/goal"
 printf '## Asked and delivered\n\nall delivered\n' >"$local_marker/docs/goal/owner-guide.md"
+printf '# Solution proposal\n\n## What you will get\n' >"$local_marker/docs/goal/solution-proposal.md"
 local_item final-review PASS --commit "$local_commit" --report "$local_marker/reports/review.md" >/dev/null
+
+printf '# Solution proposal\n\n## What done means\n\nit runs as shipped\n' >"$local_marker/docs/goal/solution-proposal.md"
+hand_test="$local_marker/docs/goal/hand-test.md"
+printf '# review\n' >"$local_marker/reports/no-done.md"
+printf '# review\n\n## Done\n- checked as shipped\n' >"$local_marker/reports/done.md"
+done_review() { local_item final-review PASS --commit "$local_commit" --report "$local_marker/reports/${1:-done}.md"; }
+refuses done_review
+grep -q "hand-test is missing" "$output"
+: >"$hand_test"
+refuses done_review
+grep -q "hand-test is missing" "$output"
+printf 'Commit: %s\n' "$local_commit" >"$hand_test"
+refuses done_review
+grep -q "no '## Differences from production' section" "$output"
+printf '## Differences from production\n\nnone\n' >"$hand_test"
+refuses done_review
+grep -q "does not cover the reviewed commit" "$output"
+for bad_sha in deadbeef not-a-sha HEAD "$original_commit"; do
+  printf 'Commit: %s\n## Differences from production\n\nnone\n' "$bad_sha" >"$hand_test"
+  refuses done_review
+  grep -q "does not cover the reviewed commit" "$output"
+done
+printf 'Commit: %s\n## Differences from production\n\nnone\n' "$local_commit" >"$hand_test"
+refuses done_review no-done
+grep -q "no '## Done' section" "$output"
+local_item final-review CHANGES --commit "$local_commit" --report "$local_marker/reports/no-done.md" >/dev/null
+done_review >/dev/null
+printf 'Commit: %s\n## Differences from production\n\nnone\nRechecked: %s' "$original_commit" "${local_commit:0:12}" >"$hand_test"
+local_item final-review CHANGES --commit "$local_commit" --report "$local_marker/reports/no-done.md" >/dev/null
+done_review >/dev/null
+[ "$(cat "$local_marker/final/verdict")" = PASS ]
+rm "$local_marker/docs/goal/solution-proposal.md" "$hand_test"
 local_item approve >/dev/null
 local_item status >"$output"
 grep -q "pull request: none (no GitHub remote)" "$output"
@@ -485,8 +518,10 @@ grep -q "not published" "$output"
 [ -d "$worktree" ] && [ -d "$marker" ]
 
 git -C "$worktree" push -q --force origin "$session_branch"
+printf -- '- a lesson\n' >"$project/.baton/lessons.md"
 "$baton" remove "$session_id" "$project" >/dev/null
 [ ! -e "$worktree" ] && [ ! -e "$marker" ]
+[ -s "$project/.baton/lessons.md" ]
 git -C "$project" rev-parse --verify -q "refs/heads/$session_branch" >/dev/null
 
 printf 'baton-item checks passed\n'

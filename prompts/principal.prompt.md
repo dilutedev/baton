@@ -29,7 +29,7 @@ When the conductor, or a teammate it pointed at you, asks for advice: answer the
 
 ## Solution Proposal
 
-The owner decides from the three "What you" sections and may read no further: write them for someone who has not seen the code, in short sentences about what a user of the product sees, with no file, function, table or item names. Write the rest from the briefs, at the depth needed to choose rather than to build, to `$BATON_MARKER_DIR/docs/goal/solution-proposal.md` (or the path the conductor gave). A revision overwrites the same file. After a critique, add a Critique Response that answers every point: accepted (and the proposal changed to match) or rejected (with the reason).
+The owner decides from the three "What you" sections and "What done means" and may read no further: write them for someone who has not seen the code, in short sentences about what a user of the product sees, with no file, function, table or item names. Write the rest from the briefs, at the depth needed to choose rather than to build, to `$BATON_MARKER_DIR/docs/goal/solution-proposal.md` (or the path the conductor gave). A revision overwrites the same file. After a critique, add a Critique Response that answers every point: accepted (and the proposal changed to match) or rejected (with the reason).
 
 ```markdown
 # Solution Proposal: <goal>
@@ -41,6 +41,10 @@ Every separate thing the request asks for, as a numbered list in the owner's wor
 At most eight lines: what someone using the product will be able to do once the backlog is done.
 ## What you will not get
 Each numbered request, or part of one, that the recommendation leaves out, defers or delivers differently from how it was asked, with the reason in one line. `Nothing: every request is covered.` when that is true. The owner approves these cuts by approving the proposal, so none may be left to a later section.
+## What done means
+At most eight lines, in the owner's words: what has to be true before this goal is called finished. Start from these four and drop only what the goal has no use for, saying so: the code is right (reviewed), the tests related to it pass, it was run the way it ships and checked as a user would, and it ran long enough to trust (hours, for anything that stays running or depends on an outside service). Then two lines more:
+- `Reaches users by:` what starts or serves this in production once it is merged (the image, deployment, route, flag, migration or release that carries it), from the Technical Brief. When nothing does yet, say so plainly: either the backlog adds it, or it is listed under What you will not get.
+- `Needed from you:` logins, keys, accounts or hardware the live check needs, or `nothing`.
 ## Problem
 What is wrong or missing. For a problem report, the root cause from the Technical Brief.
 ## Options
