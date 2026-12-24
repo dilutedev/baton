@@ -727,8 +727,21 @@ open_board() {
   split_json="$(herdr pane split "$pane_id" --direction right --ratio 0.68 --cwd "$dir" --no-focus 2>/dev/null)" &&
     board_pane="$(json_get "$split_json" result.pane.pane_id)" &&
     [ -n "$board_pane" ] &&
+    printf '%s %s\n' "$board_pane" "$(json_get "$split_json" result.pane.terminal_id)" >"$marker_dir/board_pane" &&
     herdr pane run "$board_pane" "exec $(shell_quote "$BIN_DIR/baton") board --watch $instance $(shell_quote "$dir")" >/dev/null 2>&1 ||
     echo "baton: couldn't open the board pane - run 'baton board --watch $instance $(shell_quote "$dir")' in another terminal" >&2
+}
+
+close_board() {
+  local marker_dir="$1" board_pane board_terminal
+  [ -f "$marker_dir/board_pane" ] || return 0
+  read -r board_pane board_terminal <"$marker_dir/board_pane" || true
+  if [ -n "$board_terminal" ] && command -v herdr >/dev/null 2>&1 &&
+    [ "$(json_get "$(herdr pane get "$board_pane" 2>/dev/null)" result.pane.terminal_id)" = "$board_terminal" ]; then
+    herdr pane close "$board_pane" >/dev/null 2>&1 ||
+      echo "baton: couldn't close the board pane $board_pane - close it yourself" >&2
+  fi
+  rm -f "$marker_dir/board_pane"
 }
 
 # launch_in_herdr <marker_dir> <work_dir> <name> -> opens a herdr workspace
@@ -811,6 +824,7 @@ launch_conductor() {
     CONDUCTOR_ENV=(CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 "PATH=$BIN_DIR:$PATH"
       "BATON_ROOT=$work_dir" "BATON_MARKER_DIR=$marker_dir" "CARGO_TARGET_DIR=$marker_dir/cargo-target" ${CLAUDE_CONFIG_DIR:+"CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR"} ${ALIAS_ENV[@]+"${ALIAS_ENV[@]}"})
   fi
+  close_board "$marker_dir"
   rm -f "$marker_dir/pid" "$marker_dir/workspace_id" "$marker_dir/tab_id" "$marker_dir/pane_id" "$marker_dir/owns_workspace"
 
   if [ -z "${HERDR_ENV:-}" ] && herdr_available; then
@@ -1078,6 +1092,7 @@ cmd_stop() {
   local instance
   instance="$(resolve_instance "$DIR" "$REF")" || exit 1
   local marker_dir="$DIR/.baton/s/$instance"
+  close_board "$marker_dir"
   if instance_running "$marker_dir"; then
     stop_conductor "$marker_dir"
     echo "baton: stopped '$instance'"
@@ -1190,6 +1205,7 @@ cmd_remove() {
     check_session_worktree_removable "$DIR" "$marker_dir" || exit 1
   fi
 
+  close_board "$marker_dir"
   if instance_running "$marker_dir"; then
     stop_conductor "$marker_dir" || exit 1
   fi
@@ -1529,7 +1545,7 @@ cmd_board() {
     return
   fi
 
-  local frame seen_running=0 started="$SECONDS"
+  local frame seen_running=0 started="$SECONDS" drawn refresh_seconds="${BATON_BOARD_REFRESH_SECONDS:-5}"
   if [ -t 1 ]; then
     trap 'printf "\033[?25h"' EXIT
     printf '\033[?25l'
@@ -1538,12 +1554,16 @@ cmd_board() {
   while :; do
     frame="$(render_board "$DIR" "$marker_dir" 2>/dev/null)" || true
     printf '%s\n' "$frame" | board_screen watch 2>/dev/null || true
-    if instance_running "$marker_dir"; then
-      seen_running=1
-    elif [ "$seen_running" = 1 ] || [ "$((SECONDS - started))" -ge "${BATON_BOARD_WAIT_SECONDS:-60}" ]; then
-      return 0
-    fi
-    sleep "${BATON_BOARD_REFRESH_SECONDS:-5}"
+    drawn="$SECONDS"
+    while :; do
+      if instance_running "$marker_dir"; then
+        seen_running=1
+      elif [ "$seen_running" = 1 ] || [ "$((SECONDS - started))" -ge "${BATON_BOARD_WAIT_SECONDS:-60}" ]; then
+        return 0
+      fi
+      sleep 1
+      [ "$((SECONDS - drawn))" -lt "${refresh_seconds%.*}" ] || break
+    done
   done
 }
 

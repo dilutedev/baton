@@ -33,10 +33,13 @@ case "${1:-} ${2:-}" in
 "status --json") printf '{"server":{"status":"running"}}\n' ;;
 "workspace create") printf '{"result":{"workspace":{"workspace_id":"w1"},"tab":{"tab_id":"w1:t1"},"root_pane":{"pane_id":"w1:p1"}}}\n' ;;
 "tab get") [ -n "${HERDR_TAB_OPEN:-}" ] || exit 1 ;;
-"pane get") [ -z "${HERDR_CONDUCTOR_CLOSED:-}" ] || exit 1 ;;
+"pane get")
+  [ -z "${HERDR_CONDUCTOR_CLOSED:-}" ] || exit 1
+  printf '{"result":{"pane":{"terminal_id":"%s"}}}\n' "${HERDR_TERMINAL:-term_board}"
+  ;;
 "pane split")
   [ -z "${HERDR_SPLIT_FAIL:-}" ] || { echo "split refused" >&2; exit 1; }
-  printf '{"result":{"pane":{"pane_id":"w1:p2"}}}\n'
+  printf '{"result":{"pane":{"pane_id":"w1:p2","terminal_id":"term_board"}}}\n'
   ;;
 esac
 exit 0
@@ -245,5 +248,62 @@ HERDR_SPLIT_FAIL=1 HERDR_ENV=1 HERDR_PANE_ID=w9:p9 "$baton" start --base main "$
 HERDR_SPLIT_FAIL=1 "$baton" start --base main "$repo" >/dev/null 2>&1
 grep -q "^agent start" "$HERDR_LOG"
 ! grep -q "^pane run" "$HERDR_LOG" || exit 1
+
+start_with_board() {
+  HERDR_ENV=1 HERDR_PANE_ID=w9:p9 "$baton" start --base main "$repo" >/dev/null 2>&1
+  board_instance="$(sed -n "s/^pane run w1:p2 .* board --watch \([0-9a-f]*\) .*/\1/p" "$HERDR_LOG")"
+  [ -n "$board_instance" ]
+}
+
+expect_board_closed() {
+  [ "$(grep -cx "pane close w1:p2" "$HERDR_LOG")" = "$1" ] || {
+    echo "$2: expected $1 board pane closes in:" >&2
+    cat "$HERDR_LOG" >&2
+    exit 1
+  }
+}
+
+: >"$HERDR_LOG"
+start_with_board
+expect_board_closed 0 "start"
+"$test_root/running/claude" &
+conductor_pid=$!
+printf '%s\n' "$conductor_pid" >"$repo/.baton/s/$board_instance/pid"
+"$baton" stop "$board_instance" "$repo" | grep -q "stopped '$board_instance'"
+wait "$conductor_pid" 2>/dev/null || true
+conductor_pid=""
+expect_board_closed 1 "stop"
+"$baton" stop "$board_instance" "$repo" | grep -q "isn't running"
+expect_board_closed 1 "second stop"
+
+: >"$HERDR_LOG"
+start_with_board
+"$baton" stop "$board_instance" "$repo" >/dev/null
+expect_board_closed 1 "stop after the conductor quit"
+
+: >"$HERDR_LOG"
+start_with_board
+HERDR_ENV=1 HERDR_PANE_ID=w9:p9 "$baton" resume "$board_instance" "$repo" >/dev/null 2>&1
+expect_board_closed 1 "resume"
+[ "$(grep -n '^pane close' "$HERDR_LOG" | cut -d: -f1)" -lt "$(grep -n '^pane split' "$HERDR_LOG" | tail -n 1 | cut -d: -f1)" ]
+"$baton" remove "$board_instance" "$repo" >/dev/null 2>&1
+expect_board_closed 2 "remove"
+
+: >"$HERDR_LOG"
+start_with_board
+HERDR_TERMINAL=term_someone_else "$baton" stop "$board_instance" "$repo" >/dev/null
+expect_board_closed 0 "stop when the pane id now belongs to another terminal"
+
+"$test_root/running/claude" &
+conductor_pid=$!
+printf '%s\n' "$conductor_pid" >"$marker/pid"
+BATON_BOARD_REFRESH_SECONDS=30 "$baton" board --watch abcdef12 "$project" >"$test_root/board-output" &
+board_pid=$!
+sleep 1.5
+kill -0 "$board_pid"
+kill "$conductor_pid"
+wait "$conductor_pid" 2>/dev/null || true
+conductor_pid=""
+wait_for_board_exit
 
 printf 'board tests passed\n'
