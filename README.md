@@ -165,6 +165,54 @@ Rules for every project go in `rules.md` in baton's own directory, next to
 `baton.conf` (git-ignored like it; `BATON_RULES` points elsewhere). Both files
 apply when both exist, and a project rule wins where the two conflict.
 
+### It keeps to what you asked
+
+A model that adds a second function you didn't ask for, or rewrites one you
+already had, looks helpful and is hard to spot afterwards. Baton sorts
+everything the team wants to do into three kinds, whatever model is doing it:
+
+- **The request implies it** (you asked for an app, it needs its pages): the
+  team goes ahead.
+- **Extra** (a second function like the one you asked for, a tidy-up nearby):
+  never built. If the team thinks it is worth having, it is listed for you at
+  the end as a suggestion.
+- **A change to something that already exists and that you didn't ask about:**
+  the work stops and the conductor asks you first. The conductor may not
+  approve it for you, and neither may any teammate.
+
+Part of this is in baton's own code, where no model can argue with it:
+
+- Before an item is built, the conductor records which existing files the
+  approved plan touches (`baton-item scope`), each as *additions only* or
+  *existing lines change*, and the request it serves. New files need no entry.
+- `baton-item complete` refuses a commit that changes any other existing
+  file, or that changes or removes existing lines in an additions-only file.
+  After the build has begun the list grows only with your own words on record.
+  The final review holds the whole branch to the same lists.
+- Every review report needs a `## Unrequested` section, and unrequested work
+  is a blocker, not a remark.
+- When the final review passes, baton writes
+  `.baton/s/<id>/docs/goal/changed-existing.md` itself, from git: every
+  existing file that changed, how many lines, the function git places the
+  change in, the request it was recorded for, and whether it was added after
+  the plan on your say. Nobody on the team writes or edits that file.
+
+What code cannot see is whether an edit inside a file the plan named was
+needed. That is the reviewer's call, and the reason the list is sent to you.
+
+### It watches the clock
+
+Each stage has a time budget: 30 minutes for the proposal phase, 60 for each
+backlog item, 90 for the final review (see [Configuration](#configuration)).
+Baton times them from its own records, not from what an agent reports. A
+watcher started with the session notifies you when a stage runs over, and
+again each time another budget's worth of time passes, and the board shows
+`Time: 72m of 60m - over budget`. Time spent waiting for your answer counts.
+
+By default an overrun only tells you. With `budget.on-overrun=pause`, the
+team's `baton-item` commands refuse until you run `baton extend`, so the work
+stops and the conductor reports why it took longer.
+
 ### It watches the cost
 
 Every conductor turn re-reads its whole context at Opus prices, so the
@@ -255,6 +303,9 @@ baton resume [--alias NAME] [--backend claude|omp] [REF] [DIR]
 baton stop [REF] [DIR]       End a running session's conductor
 baton remove [REF] [DIR]     Stop and delete a session's Baton files and its worktree
 baton cost [REF] [DIR]       Token use of a session, per model
+baton extend [MINUTES] [REF] [DIR]
+                             Give the stage a session is in more time than its budget
+                             (default: the stage's budget again)
 baton config [DIR]           Show the resolved settings for DIR
 baton update                 Pull the latest baton into this install
 ```
@@ -273,7 +324,8 @@ sessions, each with its own worktree and marker dir under
    established.
 3. The principal settles product scope and open questions, and writes a **Solution Proposal**: the real options (just one
    when only one is reasonable), a recommendation, the smallest backlog that
-   delivers the goal, and the decisions you should confirm.
+   delivers the goal, every way it changes what works today, and the decisions
+   you should confirm.
 4. When the goal has a real design choice or carries risk, the reviewer
    critiques the proposal once and the principal answers each point. The
    conductor decides whether a critique is needed and tells you up front.
@@ -287,12 +339,23 @@ Briefs, proposals and reviews live in the session's marker dir
 
 ### What done means
 
-The proposal says what finished means for this goal and how it gets deployed.
-Before the final PASS the tester runs the product the way it ships, checks it
-as a user would (in a browser for a web UI), and records every difference from
-production in `.baton/s/<id>/docs/goal/hand-test.md`, with the commit it ran.
-The final review report says what was checked under `## Done`. `baton-item`
-refuses the PASS without both. A goal with nothing to run says so there.
+The proposal says what finished means for this goal and how it gets deployed,
+and how much of a hand-test the goal needs, on a `Hand-test:` line you approve
+with the proposal:
+
+| Level | For | What happens |
+|---|---|---|
+| `full` | anything that changes how the product starts, deploys, migrates or stays running, or touches auth, billing or data | The tester runs it the way it ships, deploys it over the old version, restarts it at least three times, and runs it for hours when done means so |
+| `once` | a change a user sees or calls, with nothing about start-up or deployment | The tester starts it once and checks it as a user would. No restarts, no long run |
+| `none` | nothing that runs in production changes (documentation, a test, a function nothing calls yet) | No tester. The final review is one step and the tests are the evidence |
+
+A proposal without the line gets the full hand-test. For `full` and `once` the
+tester checks it as a user would (in a browser for a web UI) and records every
+difference from production in `.baton/s/<id>/docs/goal/hand-test.md`, with the
+commit it ran, and `baton-item` refuses the final PASS without it. The final
+review report always says what was checked under `## Done`. A level smaller
+than the goal needs is a blocker in the proposal critique and in the final
+review.
 
 ### The owner's stop
 
@@ -309,18 +372,25 @@ Bottom line          what a user can do now, how many of the things you asked fo
 Asked and delivered  one line per thing you asked for: Done, Partly or Not done, gaps first
 Needs you            what to decide, check by hand or know before you say ok
 Try it               up to three steps to see it working
-More                 where the full final review report is
+Suggested, not built what the team thought worth adding and left out because you didn't ask
+More                 where the full final review report and the list of changed existing code are
 ```
+
+With the guide the conductor sends you the path of `changed-existing.md`,
+[baton's own list](#it-keeps-to-what-you-asked) of the existing code the
+branch changed, and each file in it whose existing lines changed.
 
 The list of things you asked for comes from the proposal, which opens with
 "What you asked for", "What you will get" and "What you will not get", plus
 anything you ask for later. A request that is missing or half built without
 your agreement fails the final review. Commits, verification, impact, decisions
 and size are in the final review report, `docs/goal/final-review.md`.
-`baton-item` refuses a final PASS without a guide in this shape. When the
-proposal has a `## What done means` section, it also refuses one without a
-hand-test that has `## Differences from production` and a `Commit:` or
-`Rechecked:` line for the reviewed commit, or without `## Done` in the report.
+`baton-item` refuses a final PASS without a guide in this shape, without
+`## Unrequested` in the report, or while the branch changes an existing file
+outside every recorded scope. When the proposal has a `## What done means`
+section, it also refuses one without `## Done` in the report or, unless the
+level is `none`, without a hand-test that has `## Differences from production`
+and a `Commit:` or `Rechecked:` line for the reviewed commit.
 
 Your reply decides what happens next:
 
@@ -590,6 +660,12 @@ per-project overrides in `DIR/.baton/config`:
 | `teammate-mode` | `in-process` | Claude Code only. Where teammates appear: `in-process` runs them inside the conductor's pane. Claude Code's other modes (`auto`, `tmux`, `iterm2`) need tmux or iTerm2, not herdr |
 | `permission-mode` | Claude Code's default | Claude Code only. Passed to the conductor's session, and so to its teammates |
 | `alias.NAME` | none | Claude Code only. The Claude Code config dir `--alias NAME` runs on (see [Claude Code accounts](#claude-code-accounts---alias)) |
+| `budget.proposal` | `30` | Minutes the proposal phase may take before baton tells you. `0` turns a budget off |
+| `budget.item` | `60` | Minutes each backlog item may take, from `baton-item start` to its review PASS |
+| `budget.final-review` | `90` | Minutes the final review may take, hand-test included. Raise it when done means a long run |
+| `budget.on-overrun` | `notify` | `notify` tells you and lets the work carry on; `pause` also stops the team until you run `baton extend` |
+
+Budgets are read at `baton start` and `baton resume`.
 
 `baton config DIR` shows what a directory resolves to.
 
@@ -642,14 +718,18 @@ the conductor stops after that many items.
   `task` tool and messages them with `write agent://<name>`; the overlay allows
   per-spawn models up to `worker.max-model` and keeps idle teammates alive for
   a day instead of omp's 7 minutes.
-- `baton-item` records the commit, review, approval and PR evidence of a
-  session and refuses steps that would break it. Teammates find the session
+- `baton-item` records the scope, commit, review, approval and PR evidence of
+  a session and refuses steps that would break it. Teammates find the session
   through `BATON_MARKER_DIR` or, when their shell lacks it, a pointer baton
   writes into the worktree's git dir.
 - `baton-notify` shows a desktop notification with the baton icon when the
   conductor needs you: `notify-send` on Linux, `terminal-notifier` on macOS.
   Without `terminal-notifier` (`brew install terminal-notifier`) macOS still
   notifies through `osascript`, but without the icon.
+- `baton watch-budget`, started in the background by `start` and `resume`,
+  is the session's clock. It reads the stage and its start time from the
+  marker dir every 30 seconds, notifies on an overrun, and ends when the
+  session stops.
 - `baton cost` sums token use per model from the Claude Code and omp
   transcripts of every session that ran in the worktree, the conductor and
   its teammates alike. omp rows add a dollar cost from omp's own figures;
@@ -677,6 +757,7 @@ the conductor stops after that many items.
 | `BATON_CHECK_POLL_SECONDS` | you (optional) | How often it polls them (default 30) |
 | `BATON_BOARD_REFRESH_SECONDS` | you (optional) | How often `baton board --watch` redraws (default 5) |
 | `BATON_BOARD_WAIT_SECONDS` | you (optional) | How long it waits for the session to be running (default 60) |
+| `BATON_BUDGET_POLL_SECONDS` | you (optional) | How often the time-budget watcher looks at the clock (default 30) |
 
 The `BATON_MAX_*` and `BATON_THINK` values are read when you run
 `baton start`/`resume` and written into the conductor's prompt; to change one,
@@ -684,8 +765,8 @@ The `BATON_MAX_*` and `BATON_THINK` values are read when you run
 
 ## Tests
 
-Plain bash, no framework: `bash tests/<name>.sh` (`alias`, `board`, `check`,
-`conductor`, `feature`, `notify`, `omp`, `remove`, `status`, `update`, `worktree`). They stub `claude`, `omp`, `herdr`, `kata` and `gh`,
+Plain bash, no framework: `bash tests/<name>.sh` (`alias`, `board`, `budget`, `check`,
+`conductor`, `feature`, `notify`, `omp`, `remove`, `scope`, `status`, `update`, `worktree`). They stub `claude`, `omp`, `herdr`, `kata` and `gh`,
 and never launch real agents or touch GitHub.
 
 ## Limitations
@@ -696,6 +777,14 @@ and never launch real agents or touch GitHub.
 - The conductor supervises through check-ins, checkers and the team mailbox.
   It sees what teammates report and what lands in the worktree, not every
   keystroke.
+- The scope check works on files and lines. It stops a change to an existing
+  file the plan didn't name and a rewrite inside an additions-only file. It
+  cannot tell whether a change inside a file the plan marked as changing was
+  needed, or stop new lines being inserted into an existing function; those
+  rest on the reviewer and on the list baton sends you.
+- Your approvals (the final ok, a wider scope) are recorded by the conductor
+  on your word in the chat. Baton logs what it was told you said and shows it
+  back to you; it cannot verify it.
 - Each teammate is its own Claude Code session, so a team costs more tokens
   than one session doing everything; the model routing and limits above are
   what keep that in check.

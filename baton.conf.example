@@ -25,6 +25,17 @@ conductor.effort=medium
 # or opus. Lower it to cap spending; the conductor then works with what's left.
 worker.max-model=opus
 
+# Time budgets, in minutes. Baton keeps the clock itself: when a stage runs
+# over, you get a notification and the board says so. 0 turns a budget off.
+# Time spent waiting for your answer counts. Raise budget.final-review when
+# "done" for your goals means a long run.
+budget.proposal=30
+budget.item=60
+budget.final-review=90
+# notify: tell you and let the work carry on. pause: also stop the team's
+# work until you run `baton extend [MINUTES]`.
+budget.on-overrun=notify
+
 # Where teammates appear. in-process runs them inside the conductor's herdr
 # pane (arrow keys to pick one, Enter to view and message it). Claude Code
 # can only give teammates panes of their own under tmux or iTerm2 (tmux,

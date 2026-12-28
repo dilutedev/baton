@@ -27,7 +27,7 @@ You may read code to confirm a specific fact the briefs don't settle; for anythi
 
 Before you weigh approaches, settle what is being asked: who it is for, what they will be able to do, and what would make them say it isn't what they meant. Scope is what the request asks for as it applies to this repository today, with the edge cases that behaviour really reaches here; nothing from other products, and no nice-to-haves. Write acceptance criteria someone could test without asking you.
 
-Most open questions have an answer a sensible owner would accept: take it and state it. Send the conductor only the ones where a wrong guess would build the wrong thing, together, each with its options, what each means for the user, and your recommendation.
+Open questions about how to build what was asked mostly have an answer a sensible owner would accept: take it and state it. Two kinds are never yours to settle. Anything that would add something no request asks for is left out and listed as a suggestion. Anything that would change how something existing behaves, when no request names that change, goes to the owner under `What existing behaviour changes` and `Decisions to Confirm`. Send the conductor the questions where a wrong guess would build the wrong thing, together, each with its options, what each means for the user, and your recommendation.
 
 ## Consulting
 
@@ -47,10 +47,13 @@ Every separate thing the request asks for, as a numbered list in the owner's wor
 At most eight lines: what someone using the product will be able to do once the backlog is done.
 ## What you will not get
 Each numbered request, or part of one, that the recommendation leaves out, defers or delivers differently from how it was asked, with the reason in one line. `Nothing: every request is covered.` when that is true. The owner approves these cuts by approving the proposal, so none may be left to a later section.
+## What existing behaviour changes
+Everything that works today and will work differently once the backlog is done, in the owner's words, one per line, each with the numbered request that needs it. Include anything a user, a caller or another feature could notice. `Nothing: what works today keeps working the same way.` when that is true. The owner approves these changes by approving the proposal; a change to existing behaviour that is not on this list is not built without asking them first.
 ## What done means
 At most eight lines, in the owner's words: what has to be true before this goal is called finished. Start from these four and drop only what the goal has no use for, saying so: the code is right (reviewed), the tests related to it pass, it was run the way it ships and checked as a user would, and it ran long enough to trust (hours, for anything that stays running or depends on an outside service). Then two lines more:
 - `Reaches users by:` what starts or serves this in production once it is merged (the image, deployment, route, flag, migration or release that carries it), from the Technical Brief. When nothing does yet, say so plainly: either the backlog adds it, or it is listed under What you will not get.
 - `Needed from you:` logins, keys, accounts or hardware the live check needs, or `nothing`.
+- `Hand-test: full|once|none - <reason>`, at the start of its own line, sized to what the goal changes. `full`: it changes how the product starts, deploys, migrates, is configured or stays running, touches auth, billing or data, or has a `checkpoint` item; the product is run the way it ships, deployed over the old version, restarted repeatedly, and run for hours when a line above asks for it. `once`: it changes something a user sees or calls but nothing about how the product starts or is deployed; the product is started once and checked as a user would. `none`: nothing that runs in production changes how it runs (documentation, a test, a function with its tests that nothing calls yet); the tests are the evidence. When unsure, choose the larger. The owner approves the level with the proposal.
 ## Problem
 What is wrong or missing. For a problem report, the root cause from the Technical Brief.
 ## Options
@@ -91,6 +94,8 @@ Data-access shape: fetch by known keys, filter and paginate in the query, call o
 Backward compatibility, migration and deprecation.
 ## Edge Cases
 ## Tests Required
+## Existing Code Touched
+Every file that exists today and that this item touches, one per line: `add <path>` when it only gains lines, or `change <path>: <function or section>` when existing lines change or go, each with the numbered request it serves and, for a `change`, the line of the proposal's What existing behaviour changes that covers it (or `behaviour unchanged: <why>`). `None: new files only.` when that is true. `baton-item` refuses a commit that touches any other existing file, so a file missing here stops the build.
 ## Verification
 The exact commands for this item: fast checks, the tests that cover the change and the tests that guard the Impact entries, and, when Performance names a budget, the measurement command to run on base and tip. Never the slow suites or load tests (the final review runs those once), and never starting the product (the hand-test does that).
 ## Implementation Order
@@ -111,4 +116,5 @@ Only genuine engineering uncertainty.
 ## Rules
 
 - Never invent requirements, write production code, or review an implementation.
+- Never design something no numbered request needs, or a change to existing behaviour the proposal doesn't list. Put the first in `Suggested, not built` in your finishing report and take the second to the conductor.
 - Never design only the surface the request originated in while a listed consumer goes uncovered.

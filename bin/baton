@@ -24,6 +24,7 @@ set -euo pipefail
 BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$BIN_DIR/.." && pwd)"
 source "$BIN_DIR/check-process.sh"
+source "$BIN_DIR/budget.sh"
 
 ROLES=(researcher principal implementer reviewer tester)
 PROMPT_DIR="${BATON_PROMPT_DIR:-$ROOT_DIR/prompts}"
@@ -61,6 +62,8 @@ Usage:
   baton stop [REF] [DIR]               End a running session's conductor
   baton remove [REF] [DIR]             Stop and delete a session's Baton files and its worktree
   baton cost [REF] [DIR]               Token use of a session, per model
+  baton extend [MINUTES] [REF] [DIR]   Give the stage a session is in more time than its budget
+                                       (default: the stage's budget again)
   baton config [DIR]                   Show the resolved conductor and worker settings for DIR
   baton update                         Pull the latest baton from GitHub into this install
 
@@ -78,7 +81,12 @@ Run from a herdr pane, the conductor opens in that pane; from anywhere else
 with herdr running, baton opens a herdr workspace for it. Teammates run
 inside the conductor's pane (arrow keys to pick one, Enter to view it and
 message it). In herdr a board pane opens beside the conductor; elsewhere,
-run 'baton board --watch' in another terminal. Settings live in baton.conf (next to this script's parent dir, or
+run 'baton board --watch' in another terminal.
+
+Each stage has a time budget (budget.* in baton.conf). Baton watches the clock
+itself: when a stage runs over you get a notification and the board says so,
+and with budget.on-overrun=pause the team's work stops until you run
+'baton extend'. Settings live in baton.conf (next to this script's parent dir, or
 $BATON_CONF), with per-project overrides in DIR/.baton/config.
 EOF
 }
@@ -293,6 +301,10 @@ resolve_setting() {
   worker.max-model) echo opus ;;
   backend) echo claude ;;
   teammate-mode) echo in-process ;;
+  budget.proposal) echo 30 ;;
+  budget.item) echo 60 ;;
+  budget.final-review) echo 90 ;;
+  budget.on-overrun) echo notify ;;
   esac
 }
 
@@ -306,7 +318,7 @@ warn_unknown_settings() {
     unknown=()
     for key in $(grep -E '^[[:space:]]*[^#[:space:]][^=]*=' "$file" | sed -E 's/^[[:space:]]*//; s/[[:space:]]*=.*//'); do
       case "$key" in
-      conductor.model | conductor.effort | worker.max-model | backend | teammate-mode | permission-mode | alias.*) ;;
+      conductor.model | conductor.effort | worker.max-model | backend | teammate-mode | permission-mode | alias.* | budget.proposal | budget.item | budget.final-review | budget.on-overrun) ;;
       *) unknown+=("$key") ;;
       esac
     done
@@ -632,6 +644,7 @@ write_conductor_prompt() {
 $rules
 - Models you may give teammates, cheapest first: \`$models\`
 - Items in flight at once: at most $(in_flight_limit)
+- Time budgets, in minutes (0 is off): proposal phase $(resolve_setting "$dir" budget.proposal), each item $(resolve_setting "$dir" budget.item), final review $(resolve_setting "$dir" budget.final-review). On an overrun: $([ "$(resolve_setting "$dir" budget.on-overrun)" = pause ] && echo "the session pauses until the user runs \`baton extend\`" || echo "baton notifies the user and the work carries on")
 - Item cap for this run: ${BATON_MAX_ITEMS:-none}
 - Autonomous mode (\`--think\`): $think
 EOF
@@ -658,6 +671,128 @@ EOF
     [ "$backend" != omp ] || { printf '\n---\n\n'; cat "$PROMPT_DIR/omp.conductor.md"; }
   } >"$file"
   echo "$file"
+}
+
+# write_budget_limits <dir> <marker_dir> -> records the time budgets this
+# session runs under, where baton-item and the watcher read them.
+write_budget_limits() {
+  local dir="$1" marker_dir="$2" stage value action
+  mkdir -p "$marker_dir/budget"
+  for stage in proposal item final-review; do
+    value="$(resolve_setting "$dir" "budget.$stage")"
+    case "$value" in
+    "" | *[!0-9]*)
+      echo "baton: budget.$stage must be a whole number of minutes (0 turns it off), not '$value'" >&2
+      return 1
+      ;;
+    esac
+    echo "$stage=$value"
+  done >"$marker_dir/budget/limits.partial" || return 1
+  action="$(resolve_setting "$dir" budget.on-overrun)"
+  case "$action" in
+  notify | pause) ;;
+  *)
+    echo "baton: budget.on-overrun must be notify or pause, not '$action'" >&2
+    return 1
+    ;;
+  esac
+  echo "on-overrun=$action" >>"$marker_dir/budget/limits.partial"
+  mv "$marker_dir/budget/limits.partial" "$marker_dir/budget/limits"
+}
+
+# budget_line <marker_dir> -> "12m of 60m" for the stage on the clock, with
+# " - over budget" once it is; nothing when no stage is running.
+budget_line() {
+  local key started budget label elapsed allowed
+  read -r key started budget label < <(budget_stage "$1") || return 0
+  elapsed="$(budget_elapsed "$started")"
+  allowed="$(budget_allowed "$1" "$key" "$budget")"
+  if [ "$elapsed" -ge "$allowed" ]; then
+    if [ "$(budget_limit "$1" on-overrun)" = pause ]; then
+      echo "${elapsed}m of ${allowed}m - over budget, paused until you run 'baton extend'"
+    else
+      echo "${elapsed}m of ${allowed}m - over budget"
+    fi
+  else
+    echo "${elapsed}m of ${allowed}m"
+  fi
+}
+
+# budget_alert <marker_dir> -> notifies the owner when the stage on the clock
+# has run past its budget, once per overrun and again each time a further
+# budget's worth of time has passed.
+budget_alert() {
+  local marker_dir="$1" key started budget label elapsed allowed next now_line text
+  read -r key started budget label < <(budget_stage "$marker_dir") || return 0
+  elapsed="$(budget_elapsed "$started")"
+  allowed="$(budget_allowed "$marker_dir" "$key" "$budget")"
+  next="$(cat "$marker_dir/budget/$key.alert" 2>/dev/null || true)"
+  case "$next" in "" | *[!0-9]*) next=0 ;; esac
+  [ "$next" -ge "$allowed" ] || next="$allowed"
+  [ "$elapsed" -ge "$next" ] || return 0
+  echo $((elapsed + budget)) >"$marker_dir/budget/$key.alert"
+  now_line="$(sed -n 's/^Now: *//p' "$marker_dir/board.md" 2>/dev/null | head -n 1 | tr -d '\000-\037' | cut -c1-120)"
+  text="$(session_slug "$marker_dir"): the $label has run ${elapsed}m, budget ${allowed}m"
+  [ "$(budget_limit "$marker_dir" on-overrun)" != pause ] || text="$text - paused until you run baton extend"
+  [ -z "$now_line" ] || text="$text. Now: $now_line"
+  "$BIN_DIR/baton-notify" "$text"
+  printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$text" >>"$marker_dir/budget/log"
+}
+
+# cmd_watch_budget <instance> <dir> -> the session's clock: runs beside the
+# conductor, started by start and resume, and ends when the session stops.
+cmd_watch_budget() {
+  local marker_dir="$2/.baton/s/$1" seen_running=0 started="$SECONDS"
+  trap 'exit 0' INT TERM
+  while [ -d "$marker_dir" ] && [ "$(cat "$marker_dir/budget/watch_pid" 2>/dev/null)" = "$$" ]; do
+    if instance_running "$marker_dir"; then
+      seen_running=1
+      budget_alert "$marker_dir" || true
+    elif [ "$seen_running" = 1 ] || [ "$((SECONDS - started))" -ge "${BATON_BOARD_WAIT_SECONDS:-60}" ]; then
+      return 0
+    fi
+    sleep "${BATON_BUDGET_POLL_SECONDS:-30}"
+  done
+}
+
+# start_budget_watch <dir> <marker_dir> -> starts the session's clock in the
+# background. A watcher left from an earlier run of the session ends itself
+# when it sees the pid file name another.
+start_budget_watch() {
+  local dir="$1" marker_dir="$2"
+  mkdir -p "$marker_dir/budget"
+  : >"$marker_dir/budget/watch_pid"
+  (
+    trap '' HUP
+    exec "$BASH" -c 'echo "$$" >"$1/budget/watch_pid"; exec "$2" watch-budget "$3" "$4"' baton-watch \
+      "$marker_dir" "$BIN_DIR/baton" "$(basename "$marker_dir")" "$dir" </dev/null >/dev/null 2>&1
+  ) &
+}
+
+# cmd_extend [MINUTES] [REF] [DIR] -> gives the stage on the clock more time.
+cmd_extend() {
+  local minutes="" instance marker_dir key started budget label extra
+  case "${1:-}" in
+  "" | *[!0-9]*) ;;
+  *)
+    minutes="$1"
+    shift
+    ;;
+  esac
+  parse_ref_dir_args "$@"
+  instance="$(resolve_instance "$DIR" "$REF")" || exit 1
+  marker_dir="$DIR/.baton/s/$instance"
+  read -r key started budget label < <(budget_stage "$marker_dir") || {
+    echo "baton: no stage of '$instance' is on the clock right now"
+    return 0
+  }
+  [ -n "$minutes" ] || minutes="$budget"
+  [ "$minutes" -gt 0 ] || { echo "baton: give a number of minutes above 0" >&2; exit 1; }
+  extra="$(($(budget_allowed "$marker_dir" "$key" "$budget") - budget + minutes))"
+  mkdir -p "$marker_dir/budget"
+  echo "$extra" >"$marker_dir/budget/$key.extra"
+  printf '%s extended %s by %sm\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$key" "$minutes" >>"$marker_dir/budget/log"
+  echo "baton: the $label now has $((budget + extra))m ($(budget_elapsed "$started")m used)"
 }
 
 # herdr_available -> true when herdr is installed and its server is running.
@@ -785,6 +920,7 @@ launch_in_herdr() {
     return 1
   done
   echo "baton: the conductor is running in herdr workspace '$name'"
+  start_budget_watch "$dir" "$marker_dir"
   open_board "$pane_id" "$marker_dir" "$dir"
   herdr tab focus "$tab_id" >/dev/null 2>&1 || true
   exec herdr
@@ -809,6 +945,7 @@ launch_conductor() {
     install_agents || return 1
   fi
   prompt_file="$(write_conductor_prompt "$dir" "$marker_dir" "$work_dir")" || return 1
+  write_budget_limits "$dir" "$marker_dir" || return 1
   name="baton-$(cat "$marker_dir/slug" 2>/dev/null || basename "$marker_dir")"
   if [ "$backend" = omp ]; then
     CONDUCTOR_ARGS=(--model "$(omp_model_id "$(resolve_setting "$dir" conductor.model)")" --thinking "$(resolve_setting "$dir" conductor.effort)" --hide-thinking
@@ -832,6 +969,7 @@ launch_conductor() {
     return
   fi
   echo "$$" >"$marker_dir/pid"
+  start_budget_watch "$dir" "$marker_dir"
   cd "$work_dir"
   if [ -n "${HERDR_ENV:-}" ] && [ -n "${HERDR_PANE_ID:-}" ]; then
     open_board "$HERDR_PANE_ID" "$marker_dir" "$dir"
@@ -1477,10 +1615,12 @@ sys.stdout.buffer.write(("Updated " + age + "\n" + text.rstrip("\n") + "\n").enc
 }
 
 render_board() {
-  local dir="$1" marker_dir="$2" state backlog
+  local dir="$1" marker_dir="$2" state backlog time_line
   state="$(session_state "$marker_dir")"
   printf '%s  %s\n' "$(paint 1 "$(session_slug "$marker_dir")")" "$(paint "$(instance_state_sgr "$state")" "$state")"
   printf 'Stage: %s\n' "$(board_stage "$marker_dir")"
+  time_line="$(budget_line "$marker_dir")"
+  [ -z "$time_line" ] || printf 'Time: %s\n' "$time_line"
   [ ! -s "$marker_dir/pr_url" ] || printf 'Pull request: %s\n' "$(cat "$marker_dir/pr_url")"
   echo
   board_update "$marker_dir"
@@ -1719,6 +1859,8 @@ cmd_config() {
     printf '  %-12s   default %s\n' "$role" "$(role_default_model "$role")"
   done
   printf 'teammate-mode    %s\n' "$(resolve_setting "$dir" teammate-mode)"
+  printf 'time budgets     proposal %sm, item %sm, final review %sm (0 is off); on overrun: %s\n' "$(resolve_setting "$dir" budget.proposal)" \
+    "$(resolve_setting "$dir" budget.item)" "$(resolve_setting "$dir" budget.final-review)" "$(resolve_setting "$dir" budget.on-overrun)"
   printf 'permission-mode  %s\n' "$(resolve_setting "$dir" permission-mode | grep . || echo "(Claude Code's default)")"
   printf 'agents           %s/baton-<role>.md\n' "$([ "$backend" = omp ] && echo "$OMP_AGENTS_DIR" || echo "$AGENTS_DIR")"
 }
@@ -1730,10 +1872,14 @@ start | resume)
   shift
   "cmd_$command" "$@"
   ;;
-stop | remove | status | board | cost | config)
+stop | remove | status | board | cost | config | extend)
   command="$1"
   shift
   "cmd_$command" "$@"
+  ;;
+watch-budget)
+  shift
+  cmd_watch_budget "$@"
   ;;
 update)
   cmd_update

@@ -12,7 +12,7 @@ export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 git init -q --bare -b main "$test_root/origin.git"
 git clone -q "$test_root/origin.git" "$test_root/work" 2>/dev/null
 mkdir -p "$test_root/work/bin"
-cp "$repository_dir/bin/baton" "$repository_dir/bin/check-process.sh" "$test_root/work/bin/"
+cp "$repository_dir/bin/baton" "$repository_dir/bin/check-process.sh" "$repository_dir/bin/budget.sh" "$test_root/work/bin/"
 printf 'one\n' >"$test_root/work/notes"
 git -C "$test_root/work" add -A
 git -C "$test_root/work" commit -q -m "First"
