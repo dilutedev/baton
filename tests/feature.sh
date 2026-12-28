@@ -134,12 +134,13 @@ local_worktree="$(cat "$local_marker/worktree")"
 local_item() { BATON_MARKER_DIR="$local_marker" BATON_ROLE=conductor bash "$repository_dir/bin/baton-item" "$@"; }
 printf 'goal1\ngoal1\n' >"$local_marker/conductor-run"
 local_item start l1 >/dev/null
+local_item scope l1 --for "the goal" --change f >/dev/null
 printf 'local\n' >>"$local_worktree/f"
 git -C "$local_worktree" commit -q -am "local change"
 local_commit="$(git -C "$local_worktree" rev-parse HEAD)"
 local_item complete l1 "tests pass" >/dev/null
 mkdir -p "$local_marker/reports"
-printf '# review\n' >"$local_marker/reports/review.md"
+printf '# review\n\n## Unrequested\nNothing.\n' >"$local_marker/reports/review.md"
 local_item review l1 PASS --commit "$local_commit" --report "$local_marker/reports/review.md" >/dev/null
 original_commit="$local_commit"
 git -C "$local_worktree" commit -q --amend -m "local change, restacked"
@@ -166,8 +167,8 @@ local_item final-review PASS --commit "$local_commit" --report "$local_marker/re
 
 printf '# Solution proposal\n\n## What done means\n\nit runs as shipped\n' >"$local_marker/docs/goal/solution-proposal.md"
 hand_test="$local_marker/docs/goal/hand-test.md"
-printf '# review\n' >"$local_marker/reports/no-done.md"
-printf '# review\n\n## Done\n- checked as shipped\n' >"$local_marker/reports/done.md"
+printf '# review\n\n## Unrequested\nNothing.\n' >"$local_marker/reports/no-done.md"
+printf '# review\n\n## Unrequested\nNothing.\n\n## Done\n- checked as shipped\n' >"$local_marker/reports/done.md"
 done_review() { local_item final-review PASS --commit "$local_commit" --report "$local_marker/reports/${1:-done}.md"; }
 refuses done_review
 grep -q "hand-test is missing" "$output"
@@ -226,7 +227,7 @@ base_commit="$(cat "$marker/base_commit")"
 
 mkdir -p "$marker/reports"
 printf 'goal1\ni1\n' >"$marker/conductor-run"
-printf '# review\n' >"$marker/reports/review.md"
+printf '# review\n\n## Unrequested\nNothing.\n' >"$marker/reports/review.md"
 
 item() { BATON_MARKER_DIR="$marker" BATON_ROLE="${ROLE:-implementer}" bash "$repository_dir/bin/baton-item" "$@"; }
 commit_change() {
@@ -252,6 +253,7 @@ first_start="$(cat "$marker/items/i1/start_commit")"
 [ "$first_start" = "$base_commit" ]
 item start i1 >/dev/null
 [ "$(cat "$marker/items/i1/start_commit")" = "$first_start" ]
+ROLE=conductor item scope i1 --for "the first request" --change file.txt >/dev/null
 
 refuses item complete i1 "tests pass"
 grep -q "no commit" "$output"
@@ -284,8 +286,8 @@ second_commit="$(git -C "$worktree" rev-parse HEAD)"
 [ ! -e "$marker/items/i1/verdict" ]
 refuses item verify i1
 
-printf '# review\n' >"$marker/reports/plain-review.md"
-printf '# review\n\n## Session rules\n- persona-review ran\n' >"$marker/reports/review.md"
+printf '# review\n\n## Unrequested\nNothing.\n' >"$marker/reports/plain-review.md"
+printf '# review\n\n## Unrequested\nNothing.\n\n## Session rules\n- persona-review ran\n' >"$marker/reports/review.md"
 printf 'run persona-review in every review\n' >"$BATON_RULES"
 refuses env ROLE=reviewer BATON_MARKER_DIR="$marker" BATON_ROLE=reviewer bash "$repository_dir/bin/baton-item" review i1 PASS --commit "$second_commit" --report "$marker/reports/plain-review.md"
 grep -qF "has no '## Session rules' section - $BATON_RULES applies" "$output"
@@ -321,6 +323,7 @@ grep -q "finalization has not started" "$output"
 
 printf 'goal1\ni2\n' >"$marker/conductor-run"
 ROLE=implementer item start i2 >/dev/null
+ROLE=conductor item scope i2 --for "the second request" --change file.txt >/dev/null
 [ "$(cat "$marker/items/i2/start_commit")" = "$second_commit" ]
 refuses env BATON_MARKER_DIR="$marker" bash "$repository_dir/bin/baton-item" final-start
 grep -q "not every item" "$output"

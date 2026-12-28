@@ -8,7 +8,20 @@
 # publish and ready say there is nowhere to publish.
 #
 #   start <item>                          record the commit the item starts from
-#   complete <item> "<verification>"      record the item's completed commit
+#   scope <item> [--none] [--for TEXT] [--add PATH]... [--change PATH]... [--owner WORDS]
+#                                         record which existing files the item's approved plan
+#                                         touches: --add for one that only gains lines, --change
+#                                         for one whose existing lines change or go; a PATH ending
+#                                         in / covers a directory; --for names the request the paths
+#                                         after it serve. New files need no entry. Before the item's
+#                                         first change this replaces the list; after that it only
+#                                         adds to it, and needs --owner with the owner's own words.
+#                                         With the goal ref as <item> it covers finalization, always
+#                                         with --owner. Without options it prints the list
+#   complete <item> "<verification>"      record the item's completed commit; refuses when the
+#                                         commits change an existing file outside the recorded scope
+#   changed                               list, from git, the existing files the session changed
+#                                         and the plan entry that covers each
 #   review <item> PASS|CHANGES --commit SHA --report PATH [--summary TEXT]
 #   verify <item>                         succeed only for a recorded PASS on the completed commit
 #   gate <item>                           the check the conductor runs before it accepts a reviewer PASS
@@ -26,7 +39,10 @@
 #                                         When the proposal has a "## What done means" section, PASS
 #                                         also needs docs/goal/hand-test.md with "## Differences from
 #                                         production" and a "Commit:" or "Rechecked:" line for the
-#                                         tip, and a "## Done" section in the report
+#                                         tip (not when that section says "Hand-test: none"), and a
+#                                         "## Done" section in the report. PASS refuses when the
+#                                         branch changes an existing file outside every recorded
+#                                         scope, and writes docs/goal/changed-existing.md
 #   approve                               record the owner's approval of the final-reviewed tip
 #   publish [--branch NAME] [--title T] [--body B]
 #                                         push the approved tip, create or reuse the draft PR;
@@ -34,9 +50,13 @@
 #   ready [--wait]                        mark the approved, published draft PR ready once checks pass
 #
 # complete and publish refuse when history already pushed was rewritten.
+# Every PASS needs a "## Unrequested" section in its report. When the session
+# pauses on a time budget overrun (budget.on-overrun = pause), start, complete,
+# check, review and final-review refuse until the owner runs 'baton extend'.
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/check-process.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/budget.sh"
 
 fail() {
   echo "baton-item: $*" >&2
@@ -154,6 +174,213 @@ require_owner_approval() {
     fail "the owner has not approved the session tip $(head_commit | cut -c1-12) - the conductor runs 'baton-item approve' only after the owner's ok on the final review"
 }
 
+require_within_budget() {
+  local key label started budget elapsed allowed
+  [ "$(budget_limit "$marker_dir" on-overrun)" = pause ] || return 0
+  read -r key started budget label < <(budget_stage "$marker_dir") || return 0
+  elapsed="$(budget_elapsed "$started")"
+  allowed="$(budget_allowed "$marker_dir" "$key" "$budget")"
+  [ "$elapsed" -lt "$allowed" ] ||
+    fail "the $label has run ${elapsed}m against a time budget of ${allowed}m, and this session pauses on an overrun - stop, and tell the conductor, who tells the owner how long it has run and why; only the owner gives it more time, with 'baton extend'"
+}
+
+# scope_mode <path> <scope file>... -> the strongest entry covering that path:
+# change, add, or nothing.
+scope_mode() {
+  local path="$1" mode entry rest found=""
+  shift
+  while IFS=$'\t' read -r mode entry rest; do
+    case "$entry" in
+    */) case "$path" in "$entry"*) ;; *) continue ;; esac ;;
+    *) [ "$entry" = "$path" ] || continue ;;
+    esac
+    [ "$found" = change ] || found="$mode"
+  done < <([ "$#" = 0 ] || cat "$@" 2>/dev/null)
+  echo "$found"
+}
+
+# existing_changes <from> <to> -> "status<TAB>added<TAB>removed<TAB>path" for
+# every file that existed at <from> and differs at <to>. A rename counts as
+# the old file removed. Binary files have - for both counts.
+existing_changes() {
+  local status path counts
+  while IFS=$'\t' read -r status path; do
+    [ "$status" != A ] || continue
+    counts="$(git --literal-pathspecs -C "$worktree" diff --no-renames --numstat "$1" "$2" -- "$path" | cut -f1,2)"
+    printf '%s\t%s\t%s\n' "$status" "${counts:-0	0}" "$path"
+  done < <(git_in -c core.quotepath=off diff --no-renames --name-status "$1" "$2")
+}
+
+# scope_violations <from> <to> <scope file>... -> one line per existing file
+# changed outside the recorded scope.
+scope_violations() {
+  local from="$1" to="$2" status added removed path mode
+  shift 2
+  while IFS=$'\t' read -r status added removed path; do
+    mode="$(scope_mode "$path" "$@")"
+    if [ -z "$mode" ]; then
+      echo "  $path - not in the plan"
+    elif [ "$mode" = add ] && { [ "$status" != M ] || [ "$removed" != 0 ]; }; then
+      case "$status" in
+      D) echo "  $path - recorded as additions only, but it was removed or renamed" ;;
+      *) echo "  $path - recorded as additions only, but existing lines were changed or removed" ;;
+      esac
+    fi
+  done < <(existing_changes "$from" "$to")
+}
+
+scope_files() {
+  local dir
+  for dir in "$items_dir"/*/; do
+    [ ! -f "$dir/scope" ] || echo "$dir/scope"
+  done
+  [ ! -f "$final_dir/scope" ] || echo "$final_dir/scope"
+}
+
+# every_item_scoped -> true when the session has items and each one started
+# under the scope rule, so the whole branch can be held to the recorded scopes.
+every_item_scoped() {
+  local dir seen=1
+  for dir in "$items_dir"/*/; do
+    [ -d "$dir" ] || continue
+    [ -f "$dir/scope_required" ] || return 1
+    seen=0
+  done
+  return $seen
+}
+
+# changed_report -> markdown listing, from git alone, what the session did to
+# files that existed at its base.
+changed_report() {
+  local tip status added removed path mode files=() changed=() added_only=() changed_count=0 unplanned=0 new_files line where entry rest reason source
+  tip="$(head_commit)"
+  while IFS= read -r line; do files+=("$line"); done < <(scope_files)
+  while IFS=$'\t' read -r status added removed path; do
+    mode="$(scope_mode "$path" "${files[@]+"${files[@]}"}")"
+    where="NOT IN ANY PLAN"
+    if [ -n "$mode" ]; then
+      where="planned"
+      while IFS=$'\t' read -r _ entry reason source; do
+        case "$entry" in
+        */) case "$path" in "$entry"*) ;; *) continue ;; esac ;;
+        *) [ "$entry" = "$path" ] || continue ;;
+        esac
+        where="for: ${reason:-not stated}"
+        case "$source" in owner:*) where="$where - added after the plan, on the owner's words: \"${source#owner: }\"" ;; esac
+      done < <(cat "${files[@]}" 2>/dev/null)
+    else
+      unplanned=$((unplanned + 1))
+    fi
+    case "$status" in
+    D) line="- \`$path\` removed or renamed - $where" ;;
+    *) line="- \`$path\` +$added -$removed - $where" ;;
+    esac
+    if [ "$status" = M ] && [ "$removed" = 0 ]; then
+      added_only+=("$line")
+      continue
+    fi
+    changed+=("$line")
+    changed_count=$((changed_count + 1))
+    while IFS= read -r rest; do
+      changed+=("    - in: \`$rest\`")
+    done < <(git --literal-pathspecs -C "$worktree" diff --no-renames -U0 "$base_commit" "$tip" -- "$path" |
+      awk '/^@@/ { split($2, old, ","); if (old[2] == "" || old[2] > 0) { text = $0; sub(/^@@[^@]*@@ ?/, "", text); if (text != "" && !seen[text]++) print text } }' | head -n 5)
+  done < <(existing_changes "$base_commit" "$tip")
+  new_files="$(git_in diff --no-renames --name-status "$base_commit" "$tip" | grep -c '^A' || true)"
+  echo "# Existing code this session changed"
+  echo
+  echo "Baton generated this from git (${base_commit:0:12}..${tip:0:12}). Nobody on the team wrote or edited it."
+  echo
+  echo "Existing files with lines changed or removed: $changed_count. Existing files only added to: ${#added_only[@]}. New files: $new_files. Not in any plan: $unplanned."
+  echo
+  echo "## Existing lines changed or removed"
+  echo
+  echo "Each of these works differently from before, or might. \"in:\" is git's guess at the function or section the changed lines sit in."
+  echo
+  [ "${#changed[@]}" -gt 0 ] && printf '%s\n' "${changed[@]}" || echo "None."
+  echo
+  echo "## Existing files only added to"
+  echo
+  [ "${#added_only[@]}" -gt 0 ] && printf '%s\n' "${added_only[@]}" || echo "None."
+}
+
+cmd_changed() {
+  [ "$#" = 0 ] || fail "usage: baton-item changed"
+  changed_report
+}
+
+cmd_scope() {
+  local item dir scope_file start reason="" owner="" none=0 entries=() goal=0 building=no ref path kind line
+  item="$(item_name "${1:-}")"
+  shift || true
+  dir="$items_dir/$item"
+  scope_file="$dir/scope"
+  if [ "$item" = "$(goal_ref)" ] && [ ! -d "$dir" ]; then
+    goal=1
+    scope_file="$final_dir/scope"
+  fi
+  if [ "$#" = 0 ]; then
+    [ -f "$scope_file" ] || { echo "no scope recorded for $item"; return 0; }
+    [ -s "$scope_file" ] || { echo "$item changes no existing file"; return 0; }
+    cat "$scope_file"
+    return 0
+  fi
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+    --none) none=1; shift ;;
+    --for) reason="${2:?--for needs the request the paths serve}"; shift 2 ;;
+    --owner) owner="${2:?--owner needs what the owner said}"; shift 2 ;;
+    --add | --change)
+      [ -n "${2:-}" ] || fail "$1 needs a path"
+      [ -n "$reason" ] || fail "say which request '$2' serves: put --for \"<the request, as the owner asked it>\" before $1"
+      entries+=("${1#--}	$2	$reason")
+      shift 2
+      ;;
+    *) fail "unknown scope option '$1'" ;;
+    esac
+  done
+  case "$reason$owner" in *$'\t'* | *$'\n'*) fail "--for and --owner take one line of text without tabs" ;; esac
+  if [ "$goal" = 1 ]; then
+    [ -f "$final_dir/phase" ] || fail "'$item' is the goal, not an item - its scope covers finalization, which has not started"
+    building=yes
+    ref="$(head_commit)"
+  else
+    start="$(item_value "$item" start_commit)"
+    [ -n "$start" ] || fail "item $item was never started - run 'baton-item start $item' first"
+    ref="$start"
+    { [ "$(head_commit)" = "$start" ] && [ -z "$(git_in status --porcelain)" ]; } || building=yes
+  fi
+  if [ "$building" = yes ]; then
+    [ "$none" = 0 ] || fail "--none only applies before the first change"
+    [ "${#entries[@]}" -gt 0 ] || fail "name the existing file with --add or --change"
+    [ -n "$owner" ] || fail "work on $item has begun, so its scope can only grow on the owner's say - stop, have the conductor ask the owner, and pass their answer as --owner \"<their words>\". The conductor's or a teammate's own approval is not the owner's"
+  else
+    [ "$none" = 1 ] || [ "${#entries[@]}" -gt 0 ] || fail "name the existing files with --add or --change, or pass --none when the plan changes no existing file"
+    [ "$none" = 0 ] || [ "${#entries[@]}" = 0 ] || fail "--none cannot be combined with --add or --change"
+  fi
+  for line in "${entries[@]+"${entries[@]}"}"; do
+    IFS=$'\t' read -r kind path _ <<<"$line"
+    case "$path" in
+    /* | ../* | */../* | *$'\t'*) fail "'$path' must be a path inside the repository, relative to its root" ;;
+    esac
+    case "$path" in
+    */) [ "$(git_in cat-file -t "$ref:${path%/}" 2>/dev/null || true)" = tree ] || fail "'$path' is not an existing directory at ${ref:0:12}" ;;
+    *) [ "$(git_in cat-file -t "$ref:$path" 2>/dev/null || true)" = blob ] || fail "'$path' is not an existing file at ${ref:0:12} - only existing files are recorded; new files need no entry" ;;
+    esac
+  done
+  mkdir -p "$(dirname "$scope_file")"
+  [ "$building" = yes ] || : >"$scope_file"
+  for line in "${entries[@]+"${entries[@]}"}"; do
+    printf '%s\t%s\n' "$line" "$([ -n "$owner" ] && echo "owner: $owner" || echo plan)" >>"$scope_file"
+  done
+  log_line "$(dirname "$scope_file")" "scope $item $([ "$building" = yes ] && echo widened || echo recorded): ${#entries[@]} entries${owner:+, owner: $owner}"
+  if [ "${#entries[@]}" = 0 ]; then
+    echo "scope recorded for $item: it changes no existing file"
+  else
+    echo "scope $([ "$building" = yes ] && echo widened || echo recorded) for $item: ${#entries[@]} existing file entries"
+  fi
+}
+
 verify_item() {
   local item="$1" history="${2:-unchanged}" completed reviewed
   completed="$(item_value "$item" completed_commit)"
@@ -220,6 +447,7 @@ cmd_start() {
   local item
   item="$(item_name "${1:-}")"
   [ ! -f "$marker_dir/proposal" ] || fail "the goal is still in its proposal phase - nothing is built until the user approves the proposal"
+  require_within_budget
   require_session_branch
   require_clean
   adopt_rewritten_items
@@ -232,6 +460,8 @@ cmd_start() {
   done
   if [ -z "$(item_value "$item" start_commit)" ]; then
     record "$items_dir/$item" start_commit "$(head_commit)"
+    record "$items_dir/$item" started "$(date +%s)"
+    : >"$items_dir/$item/scope_required"
     log_line "$items_dir/$item" "start $(head_commit)"
   fi
   echo "item $item starts from $(item_value "$item" start_commit)"
@@ -244,12 +474,20 @@ cmd_complete() {
   [ -n "$summary" ] || fail "usage: baton-item complete <item> \"<verification summary>\""
   start="$(item_value "$item" start_commit)"
   [ -n "$start" ] || fail "item $item was never started - run 'baton-item start $item' before implementing"
+  require_within_budget
   require_session_branch
   require_clean
   git_in merge-base --is-ancestor "$start" HEAD || fail "the session branch no longer contains item $item's starting commit"
   [ "$(head_commit)" != "$start" ] || fail "item $item has no commit on the session branch yet"
   require_unrewritten_history
-  local dir="$items_dir/$item"
+  local dir="$items_dir/$item" outside
+  if [ -f "$dir/scope_required" ]; then
+    [ -f "$dir/scope" ] || fail "item $item has no recorded scope - the conductor records the existing files the approved plan touches with 'baton-item scope $item ...' before the build"
+    outside="$(scope_violations "$start" HEAD "$dir/scope")"
+    [ -z "$outside" ] || fail "item $item changes existing code its plan did not name:
+$outside
+Take those changes out, or stop and tell the conductor exactly what you need to change and why. Only the owner can allow it: the conductor asks them and records their answer with 'baton-item scope $item ... --owner \"<their words>\"'. Never get round this by moving the code into a new file"
+  fi
   rm -f "$dir/verdict" "$dir/reviewed_commit" "$dir/review_path"
   record "$dir" completed_commit "$(head_commit)"
   record "$dir" verification "$summary"
@@ -358,6 +596,7 @@ review_arguments() {
     [ -f "$report_file" ] || report_file="$project_root/$report"
     [ -f "$report_file" ] || report_file="$worktree/$report"
     [ -z "$rules_file" ] || grep -q '^## Session rules' "$report_file" || fail "the report has no '## Session rules' section - $rules_file applies to this session"
+    grep -q '^## Unrequested' "$report_file" || fail "the report has no '## Unrequested' section - list everything in the diff that no request asked for, or write 'Nothing.' once you have looked"
   fi
   commit="$(resolve_commit "$commit")"
 }
@@ -366,6 +605,7 @@ cmd_review() {
   local item verdict_word commit report summary completed
   item="$(item_name "${1:-}")"
   shift || true
+  require_within_budget
   review_arguments "$@"
   completed="$(item_value "$item" completed_commit)"
   [ -n "$completed" ] || fail "item $item has no completed commit to review"
@@ -536,6 +776,7 @@ cmd_check() {
     shift
   fi
   [ "$#" = 1 ] && [ -n "$1" ] || fail "usage: baton-item check [--again] \"<command>\""
+  require_within_budget
   local command="$1" root current tree key check_dir
   root="$(cd "$worktree" && pwd -P)"
   current="$(pwd -P)"
@@ -598,6 +839,7 @@ cmd_final_start() {
   [ -n "$(goal_ref)" ] || fail "no goal reference is recorded (conductor-run is missing)"
   rm -f "$final_dir/verdict" "$final_dir/reviewed_commit" "$final_dir/report" "$final_dir/approved_commit"
   record "$final_dir" phase review
+  record "$final_dir" started "$(date +%s)"
   log_line "$final_dir" "start $(head_commit)"
   echo "finalization started at $(head_commit) for goal $(goal_ref)"
 }
@@ -613,30 +855,51 @@ hand_test_covers() {
   return 1
 }
 
+# hand_test_level -> full, once or none: how much of a hand-test the approved
+# proposal's "Hand-test:" line asks for. A proposal without the line gets the
+# full one.
+hand_test_level() {
+  local level
+  level="$(sed -nE 's/^Hand-test: *(full|once|none)([^a-z].*)?$/\1/p' "$marker_dir/docs/goal/solution-proposal.md" 2>/dev/null | head -n 1)"
+  echo "${level:-full}"
+}
+
 require_done_evidence() {
   local tested_commit="$1" report_path="$2" hand_test="$marker_dir/docs/goal/hand-test.md"
   grep -q '^## What done means' "$marker_dir/docs/goal/solution-proposal.md" 2>/dev/null || return 0
+  grep -q '^## Done' "$report_path" || fail "the report has no '## Done' section - the proposal says what done means"
+  [ "$(hand_test_level)" != none ] || return 0
   [ -s "$hand_test" ] || fail "the hand-test is missing - the proposal says what done means, so run the product the way it ships and write $hand_test before recording a PASS"
   grep -q '^## Differences from production' "$hand_test" || fail "the hand-test has no '## Differences from production' section"
   hand_test_covers "$hand_test" "$tested_commit" ||
     fail "the hand-test does not cover the reviewed commit ${tested_commit:0:12} - $hand_test needs a 'Commit: <sha>' line for it, or, if the code changed after the hand-test, a 'Rechecked: <sha>' line"
-  grep -q '^## Done' "$report_path" || fail "the report has no '## Done' section - the proposal says what done means"
 }
 
 cmd_final_review() {
   local verdict_word commit report summary report_file
   [ -f "$final_dir/phase" ] || fail "finalization has not started - the conductor runs 'baton-item final-start'"
+  require_within_budget
   review_arguments "$@"
   if [ "$verdict_word" = PASS ]; then
     require_session_branch
     require_clean
     [ "$commit" = "$(head_commit)" ] || fail "PASS must be for the current session tip $(head_commit | cut -c1-12)"
+    local outside scopes=()
+    if every_item_scoped; then
+      while IFS= read -r outside; do scopes+=("$outside"); done < <(scope_files)
+      outside="$(scope_violations "$base_commit" HEAD "${scopes[@]+"${scopes[@]}"}")"
+      [ -z "$outside" ] || fail "the branch changes existing code that no plan named:
+$outside
+Have those changes taken out, or have the conductor ask the owner and record their answer with 'baton-item scope $(goal_ref) ... --owner \"<their words>\"'"
+    fi
     local owner_guide="$marker_dir/docs/goal/owner-guide.md" guide_words
     [ -s "$owner_guide" ] || fail "the owner's guide is missing - write $owner_guide before recording a PASS"
     grep -q '^## Asked and delivered' "$owner_guide" || fail "the owner's guide has no '## Asked and delivered' section"
     guide_words="$(wc -w <"$owner_guide")"
     [ "$guide_words" -le 600 ] || fail "the owner's guide is $guide_words words - the limit is 600; move detail to the final review report"
     require_done_evidence "$commit" "$report_file"
+    mkdir -p "$marker_dir/docs/goal"
+    changed_report >"$marker_dir/docs/goal/changed-existing.md"
   fi
   post_kata "$(goal_ref)" "final review: $verdict_word
 reviewed: $commit
@@ -731,7 +994,9 @@ command_name="${1:-}"
 shift || true
 case "$command_name" in
 start) cmd_start "$@" ;;
+scope) cmd_scope "$@" ;;
 complete) cmd_complete "$@" ;;
+changed) cmd_changed "$@" ;;
 publish) cmd_publish "$@" ;;
 review) cmd_review "$@" ;;
 verify) cmd_verify "$@" ;;
@@ -742,5 +1007,5 @@ final-start) cmd_final_start "$@" ;;
 final-review) cmd_final_review "$@" ;;
 approve) cmd_approve "$@" ;;
 ready) cmd_ready "$@" ;;
-*) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
+*) sed -n '2,55p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
 esac

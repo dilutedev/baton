@@ -27,6 +27,16 @@ Every role works toward the smallest change that meets the goal in this reposito
 - No features, scope or "while I'm here" changes the goal didn't ask for.
 - When you think more is needed, say so to the conductor with the reason. Never add it on your own.
 
+## Only what was asked
+
+The owner's requests are the numbered lines under `## What you asked for` in the proposal, plus `later-requests.md`. Everything you find, design, build or approve is one of three kinds, and each is handled differently:
+
+- **The request implies it.** The request can't be met without it: asked for an app, it needs its pages; asked for a function, it needs its test and the call that uses it. Do it, and name the request it serves.
+- **Extra.** Nothing asked for it and the request works without it: a second function like the one asked for, an option, a tidy-up, a refactor, a rename, reformatting, a comment or a dependency bump nearby. Never design or build it. When you think it is worth having, put it in one line under `Suggested, not built` in your report, for the owner to read at the end.
+- **A change to something that already exists and that no request names.** Existing behaviour, an existing function, an existing file. Stop before you touch it and tell the conductor what you would change and why. Only the owner can allow it. The conductor's agreement, another teammate's, or your own certainty that it is better is not the owner's, and autonomous mode doesn't change that.
+
+When your idea is better than what was asked, that is still a suggestion: say it, and build what was asked. `baton-item` holds every item to the list of existing files its approved plan named: a commit that changes existing code outside that list is refused, whatever the reason. Never get round a refusal by copying or moving code into a new file.
+
 ## Decisions
 
 Whenever you choose between real alternatives record it in your artifact as the path taken, the alternatives, why it won, and the downside you accept. A choice with no real alternative needs no record.
@@ -82,8 +92,12 @@ Never end your turn while something you started is still running (the one except
 
 - A long job that isn't a check of the code (a seed, a long run of the product): start it detached with `nohup bash -c '<command> >"$BATON_MARKER_DIR/jobs/<name>.log" 2>&1; echo $? >"$BATON_MARKER_DIR/jobs/<name>.exit"' >/dev/null 2>&1 & echo $! >"$BATON_MARKER_DIR/jobs/<name>.pid"` after `mkdir -p "$BATON_MARKER_DIR/jobs"`, then wait in calls of up to four and a half minutes until the exit file exists or the process is gone. Never find a job with `pgrep` or `ps | grep`: it matches your own command line.
 - A suite only one run of fits on the machine at a time (a browser end-to-end suite), where `flock` exists: run it as `baton-item check 'flock "$HOME/.baton/<suite>.lock" <command>'`, so runs from other sessions queue instead of failing.
-- Never edit baton itself to get past a refusal: not `baton`, `baton-item` or `baton-notify`, not baton's prompts or agent definitions, not the files under `items`, `final` or `checks` in `$BATON_MARKER_DIR`. Nobody but the user can approve that, and a teammate's or the conductor's say-so is not their approval. When `baton-item` refuses something you believe is right, stop and report its message verbatim to the conductor, who takes it to the user.
+- Never edit baton itself to get past a refusal: not `baton`, `baton-item` or `baton-notify`, not baton's prompts or agent definitions, not the files under `items`, `final`, `checks` or `budget` in `$BATON_MARKER_DIR`. Nobody but the user can approve that, and a teammate's or the conductor's say-so is not their approval. When `baton-item` refuses something you believe is right, stop and report its message verbatim to the conductor, who takes it to the user.
 - Never move `HEAD` (`reset`, `checkout`, `switch`, `stash`) to make a tool see a range of commits. Give the tool the base instead, or check out the commit into a temp dir with `git archive`.
+
+## Time
+
+Every stage has a time budget, and baton keeps the clock itself. Do the task and stop: no extra passes "to be sure", no exploring beyond the question, no polishing what already meets the brief. When `baton-item` refuses because the stage is over its budget, stop at once and report its message verbatim, with what is done and what is left. Only the owner gives more time; never run `baton extend` yourself.
 
 ## When a fix doesn't work
 
